@@ -259,7 +259,7 @@ export function SftpView({ active = true }: { active?: boolean }) {
 
   const handleDropEntries = useCallback((source: "left" | "right", paths: string[], targetDir?: string) => {
     const state = useSftpStore.getState();
-    if (state.transferring || state.leftLoading || state.rightLoading) return;
+    if (state.leftLoading || state.rightLoading) return;
     const requested = new Set(paths);
     const entries = (source === "left" ? state.leftEntries : state.rightEntries).filter(e => requested.has(e.path));
     if (entries.length === 0) return;
@@ -289,7 +289,7 @@ export function SftpView({ active = true }: { active?: boolean }) {
       );
       const pane = element?.closest<HTMLElement>("[data-sftp-pane]")?.dataset.sftpPane;
       const enabled = vault.isUnlocked && !vault.isAppLocked &&
-        !state.transferring && !state.leftLoading && !state.rightLoading &&
+        !state.leftLoading && !state.rightLoading &&
         ((pane === "right" && !!state.rightSessionId) ||
           (pane === "left" && state.leftSourceType === "remote" && !!state.leftSessionId));
       if (!enabled || (pane !== "left" && pane !== "right")) {
@@ -418,9 +418,6 @@ export function SftpView({ active = true }: { active?: boolean }) {
 
   return (
     <div className="relative flex h-full w-full flex-col overflow-hidden bg-[var(--canvas)] p-3">
-      {/* Floating transfer progress widget (top-right, self-subscribing) */}
-      <TransferProgressOverlay />
-
       {/* Error alert if any */}
       {error && (
         <div className="mb-3 flex items-start gap-2 rounded-md border border-[var(--danger)]/30 bg-[var(--danger)]/10 px-3 py-2 text-xs text-[var(--danger)]">
@@ -451,7 +448,7 @@ export function SftpView({ active = true }: { active?: boolean }) {
           onTransfer={transferLeft}
           paneId="left"
           nativeDropActive={nativeDropPane === "left"}
-          transferDisabled={transferring || rightDisabled}
+          transferDisabled={rightDisabled || rightLoading}
           onDropEntries={handleDropEntries}
         />
 
@@ -472,7 +469,7 @@ export function SftpView({ active = true }: { active?: boolean }) {
               selectedLeftFiles.length === 0 ||
               rightDisabled ||
               leftDisabled ||
-              transferring
+              leftLoading || rightLoading
             }
             title={getTransferButtonTitle(
               selectedLeftFiles,
@@ -493,7 +490,7 @@ export function SftpView({ active = true }: { active?: boolean }) {
               selectedRightFiles.length === 0 ||
               rightDisabled ||
               leftDisabled ||
-              transferring
+              leftLoading || rightLoading
             }
             title={getTransferButtonTitle(
               selectedRightFiles,
@@ -529,10 +526,12 @@ export function SftpView({ active = true }: { active?: boolean }) {
           onTransfer={transferRight}
           paneId="right"
           nativeDropActive={nativeDropPane === "right"}
-          transferDisabled={transferring || leftDisabled}
+          transferDisabled={leftDisabled || leftLoading}
           onDropEntries={handleDropEntries}
         />
       </div>
+
+      <TransferProgressOverlay />
 
       {/* Transfer-conflict modal (self-subscribing, renders null when idle) */}
       <TransferConflictModal />
