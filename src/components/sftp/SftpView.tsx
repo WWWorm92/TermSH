@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
+import { getCurrentWebview } from "@tauri-apps/api/webview";
+import { useVaultStore } from "../../stores/useVaultStore";
 import { useTranslation } from "react-i18next";
 import {
   ArrowRight,
@@ -55,9 +57,10 @@ function getTransferButtonTitle(
   return `${verb} ${parts.join(" & ")} (folders recursive)`;
 }
 
-export function SftpView() {
+export function SftpView({ active = true }: { active?: boolean }) {
   const { t } = useTranslation();
   const hosts = useHostStore((s) => s.hosts);
+  const [nativeDropPane, setNativeDropPane] = useState<"left" | "right" | null>(null);
   const [editingFile, setEditingFile] = useState<{
     file: FileEntry;
     isRemote: boolean;
@@ -266,6 +269,52 @@ export function SftpView() {
   }, []);
 
   useEffect(() => {
+    if (!active) {
+      setNativeDropPane(null);
+      return;
+    }
+    let disposed = false;
+    let unlisten: (() => void) | undefined;
+    const subscription = getCurrentWebview().onDragDropEvent(({ payload }) => {
+      if (disposed) return;
+      if (payload.type === "leave") {
+        setNativeDropPane(null);
+        return;
+      }
+      const vault = useVaultStore.getState();
+      const state = useSftpStore.getState();
+      const element = document.elementFromPoint(
+        payload.position.x / window.devicePixelRatio,
+        payload.position.y / window.devicePixelRatio
+      );
+      const pane = element?.closest<HTMLElement>("[data-sftp-pane]")?.dataset.sftpPane;
+      const enabled = vault.isUnlocked && !vault.isAppLocked &&
+        !state.transferring && !state.leftLoading && !state.rightLoading &&
+        ((pane === "right" && !!state.rightSessionId) ||
+          (pane === "left" && state.leftSourceType === "remote" && !!state.leftSessionId));
+      if (!enabled || (pane !== "left" && pane !== "right")) {
+        setNativeDropPane(null);
+        return;
+      }
+      if (payload.type === "drop") {
+        setNativeDropPane(null);
+        const folder = element?.closest<HTMLElement>("[data-drop-folder]")?.dataset.dropFolder;
+        void state.uploadDroppedPaths(pane, payload.paths, folder);
+      } else {
+        setNativeDropPane(pane);
+      }
+    });
+    subscription.then(fn => {
+      if (disposed) fn();
+      else unlisten = fn;
+    }).catch(() => { /* Native drag/drop unavailable in browser preview. */ });
+    return () => {
+      disposed = true;
+      unlisten?.();
+    };
+  }, [active]);
+
+  useEffect(() => {
     initLocal();
   }, [initLocal]);
 
@@ -401,6 +450,7 @@ export function SftpView() {
           disabled={leftDisabled}
           onTransfer={transferLeft}
           paneId="left"
+          nativeDropActive={nativeDropPane === "left"}
           transferDisabled={transferring || rightDisabled}
           onDropEntries={handleDropEntries}
         />
@@ -478,6 +528,7 @@ export function SftpView() {
           disabled={rightDisabled}
           onTransfer={transferRight}
           paneId="right"
+          nativeDropActive={nativeDropPane === "right"}
           transferDisabled={transferring || leftDisabled}
           onDropEntries={handleDropEntries}
         />
