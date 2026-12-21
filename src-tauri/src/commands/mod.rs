@@ -1152,13 +1152,15 @@ pub async fn sftp_begin_transfer(state: State<'_, AppState>) -> Result<String, S
 }
 
 #[tauri::command]
-pub async fn sftp_cancel_transfer(state: State<'_, AppState>, transfer_id: String) {
+pub async fn sftp_cancel_transfer(state: State<'_, AppState>, transfer_id: String) -> Result<(), String> {
     state.sftp.cancel_transfer(&transfer_id).await;
+    Ok(())
 }
 
 #[tauri::command]
-pub async fn sftp_end_transfer(state: State<'_, AppState>, transfer_id: String) {
+pub async fn sftp_end_transfer(state: State<'_, AppState>, transfer_id: String) -> Result<(), String> {
     state.sftp.end_transfer(&transfer_id).await;
+    Ok(())
 }
 
 #[tauri::command]
