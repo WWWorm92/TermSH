@@ -93,6 +93,8 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             install_signed_update,
             android_bridge::android_install_update,
+            android_bridge::android_storage_status,
+            android_bridge::android_request_storage_access,
             android_bridge::android_import_sftp_file,
             android_bridge::android_export_sftp_file,
             commands::vault_status,
