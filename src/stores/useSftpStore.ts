@@ -61,6 +61,7 @@ export interface TransferProgress {
   bytesTotal: number;
   /** Bytes of files already finished; byte events for the current file add on top */
   completedBytes: number;
+  startedAt: number;
   currentFile: { path: string; name: string; size: number } | null;
   currentFileDone: number;
   currentFileTotal: number;
@@ -78,7 +79,25 @@ interface PaneEndpoint {
   isRemote: boolean;
   sessionId?: string | null;
   path: string;
-  host?: Host | null;
+  host?: Pick<Host, "id" | "label"> | null;
+}
+
+export interface TransferJob {
+  id: string;
+  fromPane: SftpPane;
+  roots: FileEntry[];
+  source: PaneEndpoint;
+  target: PaneEndpoint;
+  externalLocal: boolean;
+}
+
+export interface TransferResult {
+  status: "completed" | "failed" | "cancelled";
+  message?: string;
+}
+
+export interface TransferHistoryItem extends TransferResult {
+  job: TransferJob;
 }
 
 // Guard against symlink loops / pathological trees during recursive scans
@@ -305,6 +324,12 @@ export interface SftpState {
   localAnchorPath: string | null;
 
   // Transfer State
+  transferQueue: TransferJob[];
+  activeJob: TransferJob | null;
+  transferHistory: TransferHistoryItem[];
+  removeQueuedTransfer: (id: string) => void;
+  retryTransfer: (id: string) => void;
+  clearTransferHistory: () => void;
   activeTransferSessionId: string | null;
   activeTransferId: string | null;
   transferring: boolean;
@@ -377,16 +402,14 @@ export const useSftpStore = create<SftpState>((set, get) => {
     }
   };
 
-  /** Execute a (possibly recursive) bulk transfer between source and target endpoints */
-  const runTransfer = async (
+  const captureJob = (
     fromPane: SftpPane,
     roots: FileEntry[],
-    refreshTarget: () => Promise<void>,
     targetDir?: string,
     externalLocal = false
-  ): Promise<void> => {
+  ): TransferJob | undefined => {
     const state = get();
-    if (roots.length === 0 || state.transferring) return;
+    if (roots.length === 0 || state.leftLoading || state.rightLoading) return;
 
     const source: PaneEndpoint =
       externalLocal ? { isRemote: false, path: "" } : fromPane === "left"
@@ -394,13 +417,13 @@ export const useSftpStore = create<SftpState>((set, get) => {
             isRemote: state.leftSourceType === "remote",
             sessionId: state.leftSessionId,
             path: state.leftPath,
-            host: state.leftHost,
+            host: state.leftHost ? { id: state.leftHost.id, label: state.leftHost.label } : null,
           }
         : {
             isRemote: true,
             sessionId: state.rightSessionId,
             path: state.rightPath,
-            host: state.rightHost,
+            host: state.rightHost ? { id: state.rightHost.id, label: state.rightHost.label } : null,
           };
 
     const target: PaneEndpoint =
@@ -409,13 +432,13 @@ export const useSftpStore = create<SftpState>((set, get) => {
             isRemote: true,
             sessionId: state.rightSessionId,
             path: state.rightPath,
-            host: state.rightHost,
+            host: state.rightHost ? { id: state.rightHost.id, label: state.rightHost.label } : null,
           }
         : {
             isRemote: state.leftSourceType === "remote",
             sessionId: state.leftSessionId,
             path: state.leftPath,
-            host: state.leftHost,
+            host: state.leftHost ? { id: state.leftHost.id, label: state.leftHost.label } : null,
           };
 
     if (targetDir) target.path = targetDir;
@@ -433,6 +456,34 @@ export const useSftpStore = create<SftpState>((set, get) => {
         set({ error: "Cannot copy an item onto itself or into its own subfolder." }); return;
       }
     }
+
+    return { id: `transfer-${Date.now()}-${Math.random().toString(36).slice(2)}`, fromPane,
+      roots: roots.map(entry => ({ ...entry })), source, target, externalLocal };
+  };
+
+  const endpointMatches = (endpoint: PaneEndpoint, pane: SftpPane, allowReconnect = false): boolean => {
+    const current = get();
+    const isRemote = pane === "right" || current.leftSourceType === "remote";
+    if (endpoint.isRemote !== isRemote) return false;
+    if (!isRemote) return true;
+    const host = pane === "right" ? current.rightHost : current.leftHost;
+    const sessionId = pane === "right" ? current.rightSessionId : current.leftSessionId;
+    return !!sessionId && host?.id === endpoint.host?.id &&
+      (allowReconnect || sessionId === endpoint.sessionId);
+  };
+
+  /** Execute an immutable snapshot, not the currently displayed folders. */
+  const runTransfer = async (job: TransferJob): Promise<TransferResult> => {
+    const { source, target, roots, fromPane, externalLocal } = job;
+    const targetPane = fromPane === "left" ? "right" : "left";
+    if (!useVaultStore.getState().isUnlocked || useVaultStore.getState().isAppLocked ||
+        (!externalLocal && !endpointMatches(source, fromPane)) || !endpointMatches(target, targetPane)) {
+      return { status: "failed", message: "Connection changed or app is locked. Reconnect and retry." };
+    }
+    const refreshTarget = async () => {
+      if (!endpointMatches(target, targetPane)) return;
+      await get().navigatePane(targetPane, targetPane === "right" ? get().rightPath : get().leftPath);
+    };
 
     // Determine user-friendly action verb
     let verb = "Copying";
@@ -471,30 +522,32 @@ export const useSftpStore = create<SftpState>((set, get) => {
       );
       if (!effective) {
         set({ error: "Transfer cancelled." });
-        return;
+        return { status: "cancelled" };
       }
       const { dirs, files } = effective;
       if (get().cancelRequested) {
         set({ error: "Transfer cancelled." });
-        return;
+        return { status: "cancelled" };
       }
       transferId = await api.beginSftpTransfer();
       set({ activeTransferId: transferId });
       if (get().cancelRequested) {
         set({ error: "Transfer cancelled." });
-        return;
+        return { status: "cancelled" };
       }
 
       const total = files.length;
       const bytesTotal = files.reduce((sum, f) => sum + f.size, 0);
       let doneCount = 0;
       let completedBytes = 0;
+      const startedAt = Date.now();
       const baseProgress = (): TransferProgress => ({
         done: doneCount,
         total,
         bytesDone: completedBytes,
         bytesTotal,
         completedBytes,
+        startedAt,
         currentFile: null,
         currentFileDone: 0,
         currentFileTotal: 0,
@@ -568,13 +621,20 @@ export const useSftpStore = create<SftpState>((set, get) => {
             failed.length > 0 ? ` ${failed.length} item(s) had failed before cancellation.` : ""
           }`,
         });
+        return { status: "cancelled", message: get().error ?? undefined };
       } else if (failed.length > 0) {
         const sample = failed.slice(0, 5).join("\n");
         const more = failed.length > 5 ? `\n...and ${failed.length - 5} more` : "";
-        set({ error: `${failed.length} item(s) failed to transfer:\n${sample}${more}` });
+        const message = `${failed.length} item(s) failed to transfer:\n${sample}${more}`;
+        set({ error: message });
+        return { status: "failed", message };
       }
+      return { status: "completed" };
     } catch (e) {
-      set({ error: get().cancelRequested ? "Transfer cancelled." : `Transfer failed: ${String(e)}` });
+      const status = get().cancelRequested ? "cancelled" : "failed";
+      const message = status === "cancelled" ? "Transfer cancelled." : `Transfer failed: ${String(e)}`;
+      set({ error: message });
+      return { status, message };
     } finally {
       if (transferId) await api.endSftpTransfer(transferId).catch(() => {});
       set({
@@ -586,6 +646,36 @@ export const useSftpStore = create<SftpState>((set, get) => {
         cancelRequested: false,
       });
     }
+  };
+
+  let draining = false;
+  const drainQueue = async () => {
+    if (draining) return;
+    draining = true;
+    try {
+      while (get().transferQueue.length) {
+        const [job, ...rest] = get().transferQueue;
+        set({ transferQueue: rest, activeJob: job });
+        const result = await runTransfer(job);
+        set(state => ({
+          activeJob: null,
+          transferHistory: [{ job, ...result }, ...state.transferHistory].slice(0, 20),
+        }));
+      }
+    } finally {
+      draining = false;
+    }
+  };
+
+  const enqueue = (job: TransferJob | undefined): boolean => {
+    if (!job) return false;
+    if (get().transferQueue.length >= 50) {
+      set({ error: "Transfer queue is full (50 waiting jobs)." });
+      return false;
+    }
+    set(state => ({ transferQueue: [...state.transferQueue, job] }));
+    void drainQueue();
+    return true;
   };
 
   return {
@@ -624,6 +714,28 @@ export const useSftpStore = create<SftpState>((set, get) => {
     remoteAnchorPath: null,
 
     // Transfers
+    transferQueue: [],
+    activeJob: null,
+    transferHistory: [],
+    removeQueuedTransfer: id => set(state => ({ transferQueue: state.transferQueue.filter(job => job.id !== id) })),
+    clearTransferHistory: () => set({ transferHistory: [] }),
+    retryTransfer: id => {
+      const item = get().transferHistory.find(entry => entry.job.id === id);
+      if (!item || item.status === "completed") return;
+      const job = item.job;
+      const targetPane = job.fromPane === "left" ? "right" : "left";
+      if ((!job.externalLocal && !endpointMatches(job.source, job.fromPane, true)) ||
+          !endpointMatches(job.target, targetPane, true)) {
+        set({ error: "Reconnect the original hosts before retrying." });
+        return;
+      }
+      const sessionFor = (pane: SftpPane) => pane === "right" ? get().rightSessionId : get().leftSessionId;
+      if (enqueue({ ...job, id: `transfer-${Date.now()}-${Math.random().toString(36).slice(2)}`,
+        source: { ...job.source, sessionId: job.source.isRemote ? sessionFor(job.fromPane) : null },
+        target: { ...job.target, sessionId: job.target.isRemote ? sessionFor(targetPane) : null } })) {
+        set(state => ({ transferHistory: state.transferHistory.filter(entry => entry.job.id !== id) }));
+      }
+    },
     activeTransferSessionId: null,
     activeTransferId: null,
     transferring: false,
@@ -1053,17 +1165,17 @@ export const useSftpStore = create<SftpState>((set, get) => {
     },
 
     transferLeftToRight: async (entries, targetDir) => {
-      const { selectedLeftFiles, rightSessionId, navigatePane } = get();
+      const { selectedLeftFiles, rightSessionId } = get();
       const roots = entries ?? selectedLeftFiles;
       if (!rightSessionId || roots.length === 0) return;
-      await runTransfer("left", roots, () => navigatePane("right", get().rightPath), targetDir);
+      enqueue(captureJob("left", roots, targetDir));
     },
 
     transferRightToLeft: async (entries, targetDir) => {
-      const { selectedRightFiles, rightSessionId, navigatePane } = get();
+      const { selectedRightFiles, rightSessionId } = get();
       const roots = entries ?? selectedRightFiles;
       if (!rightSessionId || roots.length === 0) return;
-      await runTransfer("right", roots, () => navigatePane("left", get().leftPath), targetDir);
+      enqueue(captureJob("right", roots, targetDir));
     },
 
     uploadSelected: async (entries) => {
@@ -1078,14 +1190,14 @@ export const useSftpStore = create<SftpState>((set, get) => {
       const initial = get();
       const sessionId = pane === "right" ? initial.rightSessionId : initial.leftSessionId;
       const path = pane === "right" ? initial.rightPath : initial.leftPath;
-      if (!sessionId || initial.transferring || initial.leftLoading || initial.rightLoading || !paths.length) return;
+      if (!sessionId || initial.leftLoading || initial.rightLoading || !paths.length) return;
       if (pane === "left" && initial.leftSourceType !== "remote") return;
       try {
         const unique = [...new Set(paths)];
         const stats = await api.localStatMany(unique);
         const current = get();
         if (!useVaultStore.getState().isUnlocked || useVaultStore.getState().isAppLocked ||
-            current.transferring || current.leftLoading || current.rightLoading ||
+            current.leftLoading || current.rightLoading ||
             sessionId !== (pane === "right" ? current.rightSessionId : current.leftSessionId) ||
             path !== (pane === "right" ? current.rightPath : current.leftPath)) return;
         if (stats.length !== unique.length || stats.some(entry => !entry || !isSafeEntryName(entry.name))) {
@@ -1093,9 +1205,7 @@ export const useSftpStore = create<SftpState>((set, get) => {
           return;
         }
         const entries = stats.filter((entry): entry is FileEntry => entry !== null);
-        await runTransfer(pane === "right" ? "left" : "right", entries,
-          () => get().navigatePane(pane, pane === "right" ? get().rightPath : get().leftPath),
-          targetDir ?? path, true);
+        enqueue(captureJob(pane === "right" ? "left" : "right", entries, targetDir ?? path, true));
       } catch (e) {
         set({ error: `Unable to read dropped files: ${String(e)}` });
       }
