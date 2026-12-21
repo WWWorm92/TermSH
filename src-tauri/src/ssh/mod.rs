@@ -1396,6 +1396,15 @@ pub fn parse_os_release(output: &str) -> Option<String> {
 
     let combined = format!("{id} {id_like} {pretty} {name}");
 
+    for (needle, slug) in [
+        ("raspbian", "raspbian"), ("raspberry pi", "raspbian"), ("proxmox", "proxmox"),
+        ("keenetic", "keenetic"), ("routeros", "routeros"), ("openwrt", "openwrt"),
+        ("edgeos", "edgeos"), ("unifi", "unifi"), ("pfsense", "pfsense"),
+        ("opnsense", "opnsense"), ("truenas", "truenas"), ("synology", "synology"), ("qnap", "qnap"),
+        ("linux mint", "mint"), ("pop!_os", "popos"), ("kali", "kali"), ("elementary", "elementary"),
+    ] {
+        if combined.contains(needle) { return Some(slug.into()); }
+    }
     if combined.contains("ubuntu") {
         Some("ubuntu".to_string())
     } else if combined.contains("kali") {
@@ -1462,6 +1471,16 @@ fn parse_os_probe(command: &str, output: &str) -> Option<String> {
             }
             return parse_os_release(output);
         }
+        "/system resource print" if value.contains("uptime:") && value.contains("version:") && value.contains("board-name:") => "routeros",
+        "show version" if value.contains("keenetic") || value.contains("ndms") => "keenetic",
+        "show version" if value.contains("cisco ios") => "cisco",
+        "show version" if value.contains("edgeos") => "edgeos",
+        "show version" if value.contains("routeros") => "routeros",
+        "pveversion" if value.starts_with("pve-manager/") => "proxmox",
+        "cat /etc/rpi-issue" if value.contains("raspberry pi") => "raspbian",
+        "cat /etc/version" if value.contains("truenas") => "truenas",
+        "cat /etc/version" if value.contains("opnsense") => "opnsense",
+        "cat /etc.defaults/VERSION" if value.contains("productversion=") && value.contains("buildnumber=") => "synology",
         "uname -s" => match value.as_str() {
             "darwin" => "macos",
             "freebsd" => "freebsd",
@@ -1507,7 +1526,7 @@ pub async fn detect_os_via_exec(
         }
 
         let mut detected = None;
-        for command in ["cat /etc/os-release", "uname -s", "cmd.exe /c ver"] {
+        for command in ["cat /etc/os-release", "uname -s", "cmd.exe /c ver", "/system resource print", "show version", "pveversion", "cat /etc/rpi-issue", "cat /etc/version", "cat /etc.defaults/VERSION"] {
             let probe = tokio::time::timeout(std::time::Duration::from_secs(5), async {
                 let mut ch = handle.channel_open_session().await.map_err(|e| e.to_string())?;
                 ch.exec(true, command).await.map_err(|e| e.to_string())?;
@@ -1525,8 +1544,11 @@ pub async fn detect_os_via_exec(
                 Ok::<String, String>(output)
             }).await;
             if let Ok(Ok(output)) = probe {
-                detected = parse_os_probe(command, &output);
-                if detected.is_some() { break; }
+                if let Some(slug) = parse_os_probe(command, &output) {
+                    let generic = matches!(slug.as_str(), "linux" | "debian" | "freebsd" | "ubuntu");
+                    if !generic { detected = Some(slug); break; }
+                    if detected.is_none() { detected = Some(slug); }
+                }
             }
         }
         let _ = handle.disconnect(Disconnect::ByApplication, "", "en").await;
