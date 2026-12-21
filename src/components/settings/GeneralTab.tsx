@@ -148,10 +148,6 @@ export function GeneralTab() {
             </p>
           </div>
 
-            <p className="text-[11px] text-[var(--text-muted)]">
-              {t("settings.general.syncDesc")}
-            </p>
-          </div>
         </div>
 
         <div className="mt-5 flex flex-wrap items-center gap-3 border-t border-[var(--border)] pt-4">
