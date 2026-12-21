@@ -287,58 +287,12 @@ export const DISTRO_OPTIONS: { id: string; label: string }[] = [
   { id: "slackware", label: siSlackware.title },
   { id: "raspbian", label: siRaspberrypi.title },
   { id: "amazon", label: "Amazon Linux" },
-  { id: "generic", label: "Generic Linux" },
+  { id: "generic", label: "Unknown OS" },
 ];
 
 // ══════════════════════════════════════════════════════════════════════════════
 // Distro resolution (stored os_icon -> label/tag heuristic -> generic Linux)
 // ══════════════════════════════════════════════════════════════════════════════
-
-function heuristicDistro(host: Host): DistroType {
-  const combined = [
-    host.label ?? "",
-    (host.tags ?? []).join(" "),
-    host.username ?? "",
-  ]
-    .join(" ")
-    .toLowerCase();
-
-  if (/\b(windows|win10|win11|winserver)\b/.test(combined)) return "windows";
-  if (combined.includes("routeros" ) || combined.includes("mikrotik")) return "routeros";
-  if (combined.includes("keenetic")) return "keenetic";
-  if (combined.includes("cisco")) return "cisco";
-  if (combined.includes("edgeos")) return "edgeos";
-  if (combined.includes("unifi")) return "unifi";
-  if (combined.includes("pfsense")) return "pfsense";
-  if (combined.includes("opnsense")) return "opnsense";
-  if (combined.includes("synology")) return "synology";
-  if (combined.includes("qnap")) return "qnap";
-  if (combined.includes("proxmox")) return "proxmox";
-  if (combined.includes("truenas")) return "truenas";
-  if (combined.includes("ubuntu")) return "ubuntu";
-  if (combined.includes("kali")) return "kali";
-  if (combined.includes("mint")) return "mint";
-  if (combined.includes("pop_os") || combined.includes("popos")) return "popos";
-  if (combined.includes("elementary")) return "elementary";
-  if (combined.includes("debian") || combined.includes("deb")) return "debian";
-  if (combined.includes("alpine")) return "alpine";
-  if (combined.includes("manjaro")) return "manjaro";
-  if (combined.includes("endeavour")) return "endeavour";
-  if (combined.includes("arch")) return "arch";
-  if (combined.includes("fedora")) return "fedora";
-  if (combined.includes("rocky")) return "rocky";
-  if (combined.includes("alma")) return "almalinux";
-  if (combined.includes("centos")) return "centos";
-  if (combined.includes("rhel") || combined.includes("redhat") || combined.includes("red hat")) return "rhel";
-  if (combined.includes("opensuse") || combined.includes("suse")) return "opensuse";
-  if (combined.includes("nixos")) return "nixos";
-  if (combined.includes("gentoo")) return "gentoo";
-  if (combined.includes("void")) return "void";
-  if (combined.includes("slackware")) return "slackware";
-  if (combined.includes("pi") || combined.includes("raspberry") || combined.includes("raspbian")) return "raspbian";
-  if (combined.includes("amazon") || combined.includes("amzn")) return "amazon";
-  return "generic";
-}
 
 export function detectDistro(host: Host): DistroMeta {
   if (host.os_icon) {
@@ -346,8 +300,7 @@ export function detectDistro(host: Host): DistroMeta {
     const meta = DISTRO_MAP[slug];
     if (meta) return meta;
   }
-  const type = heuristicDistro(host);
-  return DISTRO_MAP[type];
+  return DISTRO_MAP.generic;
 }
 
 // ══════════════════════════════════════════════════════════════════════════════
