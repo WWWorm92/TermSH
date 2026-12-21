@@ -341,7 +341,7 @@ impl Database {
         let conn = self.conn.lock();
         let now = chrono::Utc::now().to_rfc3339();
         conn.execute(
-            "UPDATE hosts SET os_icon = ?1, updated_at = ?2 WHERE id = ?3",
+            "UPDATE hosts SET os_icon = ?1, updated_at = ?2 WHERE id = ?3 AND (os_icon IS NULL OR os_icon NOT LIKE 'manual:%')",
             params![os_icon, now, id],
         )?;
         Ok(())
