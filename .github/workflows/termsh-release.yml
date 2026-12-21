@@ -40,7 +40,7 @@ jobs:
         with:
           tagName: v__VERSION__
           releaseName: TermSH v__VERSION__
-          releaseBody: TermSH 0.10.7 - signed updates, startup stability and extended OS detection.
+          releaseBody: TermSH 0.10.8 - preserve whitespace-only SSH passwords and verify signed automatic updates.
           releaseDraft: true
           prerelease: false
           includeUpdaterJson: true
