@@ -789,7 +789,10 @@ export const useSftpStore = create<SftpState>((set, get) => {
         error: null,
       });
       try {
-        const home = get().localPath || (await api.getLocalHomeDir());
+        const base = await api.getLocalHomeDir();
+        const previous = get().localPath;
+        const android = typeof navigator !== "undefined" && /Android/i.test(navigator.userAgent);
+        const home = previous && (!android || previous === base || previous.startsWith(base + "/")) ? previous : base;
         const entries = await api.listLocal(home);
         set({
           leftPath: home,
