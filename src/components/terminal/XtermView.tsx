@@ -125,6 +125,7 @@ export function getTerminalBufferSlice(sessionId: string, maxLines = 50): string
  */
 export function focusTerminalSession(sessionId: string) {
   const entry = terminalPool.get(sessionId);
+  if (/Android/i.test(navigator.userAgent) && !entry?.hasConnected) return;
   entry?.term?.focus();
 }
 
@@ -1252,7 +1253,7 @@ export function XtermView({ sessionId, hostId, visible, isFocused = true }: Xter
     if (!visible || !termRef.current) return;
 
     // Immediately focus active terminal without artificial delay
-    if (isFocused) {
+    if (isFocused && !/Android/i.test(navigator.userAgent)) {
       termRef.current.focus();
     }
 
