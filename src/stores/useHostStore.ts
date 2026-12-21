@@ -72,7 +72,7 @@ export const useHostStore = create<HostState>((set, get) => ({
   updateHostOsIcon: (hostId: string, osIcon: string) => {
     set((state) => ({
       hosts: state.hosts.map((h) =>
-        h.id === hostId ? { ...h, os_icon: osIcon } : h
+        h.id === hostId && !h.os_icon?.startsWith("manual:") ? { ...h, os_icon: osIcon } : h
       ),
     }));
   },
