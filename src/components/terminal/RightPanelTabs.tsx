@@ -1,10 +1,9 @@
 import type { ReactNode } from "react";
-import { Braces, Sparkles, PanelRightClose } from "lucide-react";
+import { Braces, PanelRightClose } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { useShallow } from "zustand/react/shallow";
 import { useRightPanelStore, RightPanelTab } from "../../stores/useRightPanelStore";
 import { useSnippetStore } from "../../stores/useSnippetStore";
-import { useAiStore, AI_COPILOT_SHORTCUT_LABEL } from "../../stores/useAiStore";
 
 /**
  * Tab switcher rendered in the left part of each panel's header row, so the
@@ -16,7 +15,6 @@ export function RightPanelTabs() {
     useShallow((s) => ({ activeTab: s.activeTab, setTab: s.setTab }))
   );
   const snippetCount = useSnippetStore((s) => s.snippets.length);
-  const aiBusy = useAiStore((s) => Object.keys(s.runs).length > 0);
 
   const tabs: {
     id: RightPanelTab;
@@ -28,18 +26,8 @@ export function RightPanelTabs() {
     badge?: ReactNode;
   }[] = [
     {
-      id: "ai",
-      label: "AI",
-      title: t("settings.tabs.ai"),
-      icon: Sparkles,
-      shortcut: AI_COPILOT_SHORTCUT_LABEL,
-      badge: aiBusy ? (
-        <span className="h-1.5 w-1.5 rounded-full bg-[var(--primary)] animate-pulse" />
-      ) : undefined,
-    },
-    {
       id: "snippets",
-      label: "Snippets",
+      label: t("nav.snippets"),
       title: t("nav.snippets"),
       icon: Braces,
       shortcut: "Alt+S",
