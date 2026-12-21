@@ -1,0 +1,83 @@
+name: Android emulator integration test
+
+on:
+  push:
+    branches: [android-smoke]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+concurrency:
+  group: android-smoke-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  emulator:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: oven-sh/setup-bun@v2
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-linux-android
+      - name: Locate SDK and NDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          ndk="$(find "$sdk/ndk" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)"
+          test -n "$ndk"
+          echo "ANDROID_HOME=$sdk" >> "$GITHUB_ENV"
+          echo "NDK_HOME=$ndk" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_HOME=$ndk" >> "$GITHUB_ENV"
+      - run: bun install --frozen-lockfile
+      - run: bun run tauri android init --ci --skip-targets-install
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: ./src-tauri -> target
+          key: android-x86_64
+          cache-on-failure: true
+      - name: Build emulator APK
+        run: bun run tauri android build --ci --debug --apk --target x86_64
+      - name: Set up dedicated local SSH test server
+        shell: bash
+        run: |
+          set -euo pipefail
+          command -v sshd >/dev/null || (sudo apt-get update && sudo apt-get install -y --no-install-recommends openssh-server)
+          sudo ssh-keygen -A
+          sudo mkdir -p /run/sshd
+          sudo useradd -m -s /bin/bash termshsmoke
+          password="$(openssl rand -hex 24)"
+          echo "::add-mask::$password"
+          printf '%s:%s\n' termshsmoke "$password" | sudo chpasswd
+          echo "TERMSH_SMOKE_PASSWORD=$password" >> "$GITHUB_ENV"
+          printf 'TermSH smoke\n' | sudo tee /home/termshsmoke/termsh-smoke.txt >/dev/null
+          sudo chown termshsmoke:termshsmoke /home/termshsmoke/termsh-smoke.txt
+          printf '%s\n' 'Port 2222' 'ListenAddress 127.0.0.1' 'HostKey /etc/ssh/ssh_host_ed25519_key' 'PasswordAuthentication yes' 'KbdInteractiveAuthentication no' 'PermitRootLogin no' 'UsePAM no' 'AllowUsers termshsmoke' 'Subsystem sftp internal-sftp' | sudo tee /tmp/termsh-sshd.conf >/dev/null
+          sudo /usr/sbin/sshd -f /tmp/termsh-sshd.conf -E /tmp/termsh-sshd.log
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Install and exercise app in Android emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_5
+          disable-animations: true
+          emulator-options: -no-snapshot -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -camera-front none
+          script: |
+            adb install -r "$(find src-tauri/gen/android/app/build/outputs/apk -name '*.apk' -print -quit)"
+            adb logcat -c
+            node scripts/android-smoke.mjs || { adb logcat -d -t 1000; exit 1; }
