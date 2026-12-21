@@ -1,6 +1,9 @@
 import { useEffect, useState, useCallback, useRef, lazy, Suspense } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { LogicalSize } from "@tauri-apps/api/dpi";
+import { Server, Terminal, FolderOpen, KeyRound, Settings, Layers, Braces, Waypoints, X } from "lucide-react";
+import { useTranslation } from "react-i18next";
+import { api } from "./lib/api";
 import { useVaultStore } from "./stores/useVaultStore";
 import { useHostStore } from "./stores/useHostStore";
 import { useSessionStore, restoreSavedSessions } from "./stores/useSessionStore";
@@ -63,6 +66,57 @@ function PageView({
   );
 }
 
+const isAndroid = typeof navigator !== "undefined" && /Android/i.test(navigator.userAgent);
+
+function AndroidNavigation({ active, navigate }: { active: ActiveTab; navigate: (tab: ActiveTab) => void }) {
+  const { t } = useTranslation();
+  const items = [
+    { id: "hosts", icon: Server }, { id: "terminal", icon: Terminal },
+    { id: "sftp", icon: FolderOpen }, { id: "keychain", icon: KeyRound },
+    { id: "snippets", icon: Braces }, { id: "tunnels", icon: Waypoints },
+    { id: "workspaces", icon: Layers }, { id: "settings", icon: Settings },
+  ] as const;
+  return <nav className="flex shrink-0 overflow-x-auto border-t border-[var(--border)] bg-[var(--surface-low)] px-1 pb-[env(safe-area-inset-bottom)]">
+    {items.map(({ id, icon: Icon }) => <button key={id} type="button" onClick={() => navigate(id)}
+      className={`flex min-w-[68px] flex-1 flex-col items-center justify-center gap-1 px-2 py-2 text-[10px] ${id === active ? "text-[var(--primary)]" : "text-[var(--text-muted)]"}`}
+      aria-current={id === active ? "page" : undefined}>
+      <Icon size={20} /> <span>{t(`nav.${id}`, { defaultValue: id })}</span>
+    </button>)}
+  </nav>;
+}
+
+function AndroidHeader({ terminal }: { terminal: boolean }) {
+  const tabs = useSessionStore(s => s.tabs);
+  const active = useSessionStore(s => s.activeTabId);
+  const choose = useSessionStore(s => s.setActiveTab);
+  const close = useSessionStore(s => s.closeSession);
+  return <header className="flex shrink-0 items-center gap-2 border-b border-[var(--border)] bg-[var(--surface-low)] px-3 py-2 pt-[max(8px,env(safe-area-inset-top))]">
+    <strong className="text-sm text-[var(--primary)]">TermSH</strong>
+    {terminal && tabs.length > 0 && <>
+      <select aria-label="SSH session" value={active ?? ""} onChange={event => choose(event.target.value)}
+        className="min-w-0 flex-1 rounded-md bg-[var(--surface-container)] px-2 py-2 text-xs">
+        {tabs.map(tab => <option key={tab.id} value={tab.id}>{tab.hostLabel}</option>)}
+      </select>
+      <button type="button" className="p-2" aria-label="Close session" onClick={() => active && void close(active)}><X size={18} /></button>
+    </>}
+  </header>;
+}
+
+function AndroidTerminalKeys() {
+  const keys = [["Esc", "\x1b"], ["Tab", "\t"], ["Ctrl+C", "\x03"], ["Ctrl+D", "\x04"],
+    ["↑", "\x1b[A"], ["↓", "\x1b[B"], ["←", "\x1b[D"], ["→", "\x1b[C"], ["Enter", "\r"]];
+  const send = (data: string) => {
+    const { activeTabId, tabs } = useSessionStore.getState();
+    const tab = tabs.find(item => item.id === activeTabId);
+    if (!tab?.connected || tab.isLocal) return;
+    void api.writeSsh(tab.id, Array.from(new TextEncoder().encode(data))).catch(console.error);
+  };
+  return <div className="flex shrink-0 gap-1 overflow-x-auto border-t border-[var(--border)] bg-[var(--surface-low)] p-1.5">
+    {keys.map(([label, code]) => <button key={label} type="button" onPointerDown={event => event.preventDefault()} onClick={() => send(code)}
+      className="min-h-9 shrink-0 rounded bg-[var(--surface-container)] px-3 font-mono text-xs">{label}</button>)}
+  </div>;
+}
+
 function App() {
   const [activeNav, setActiveNav] = useState<ActiveTab>("hosts");
   const [visitedTabs, setVisitedTabs] = useState<Set<ActiveTab>>(() => new Set(["hosts"]));
@@ -99,6 +153,7 @@ function App() {
   // Enforce small minimum window size (480x360) so users can snap/tile to half screen
   // on sub-1080p displays (e.g. 1366x768 half is 683px, 1280x800 half is 640px).
   useEffect(() => {
+    if (isAndroid) return;
     getCurrentWindow()
       .setMinSize(new LogicalSize(480, 360))
       .catch(() => {});
@@ -106,7 +161,7 @@ function App() {
 
   useEffect(() => {
     refreshVault();
-    useUpdateStore.getState().init();
+    if (!isAndroid) useUpdateStore.getState().init();
   }, [refreshVault]);
 
   useEffect(() => {
@@ -152,22 +207,22 @@ function App() {
   const showTerminal = activeNav === "terminal";
 
   return (
-    <div className="flex h-screen w-screen flex-col overflow-hidden bg-[var(--canvas)] text-[var(--text-primary)]">
+    <div className="flex h-dvh w-screen flex-col overflow-hidden bg-[var(--canvas)] text-[var(--text-primary)]">
       {/* Invisible edge/corner handles restoring OS resize cursors on this frameless window */}
-      <ResizeHandles />
+      {!isAndroid && <ResizeHandles />}
 
       {/* Top Unified Frameless Window Bar (Termius-style: Menu + Tabs + Window Controls) */}
-      <Header
+      {isAndroid ? <AndroidHeader terminal={showTerminal} /> : <Header
         activeNav={activeNav}
         onGoHome={openHosts}
         onSelectTab={openTerminal}
         isTerminalActive={showTerminal}
-      />
+      />}
 
       {/* Main Workspace Body */}
       <div className="flex flex-1 overflow-hidden">
         {/* Left Obsidian Sidebar — hidden when terminal is active so terminal gets fullscreen width */}
-        {!showTerminal && (
+        {!isAndroid && !showTerminal && (
           <Sidebar
             activeNav={activeNav}
             onNavChange={handleNavChange}
@@ -236,6 +291,9 @@ function App() {
           )}
         </main>
       </div>
+
+      {isAndroid && showTerminal && <AndroidTerminalKeys />}
+      {isAndroid && <AndroidNavigation active={activeNav} navigate={handleNavChange} />}
 
       {/* Full App Lock Screen (Header padlock): opaque overlay above everything,
           sessions/terminals keep running underneath */}
