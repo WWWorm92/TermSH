@@ -3,7 +3,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { LogicalSize } from "@tauri-apps/api/dpi";
 import { useVaultStore } from "./stores/useVaultStore";
 import { useHostStore } from "./stores/useHostStore";
-import { useSessionStore } from "./stores/useSessionStore";
+import { useSessionStore, restoreSavedSessions } from "./stores/useSessionStore";
 import { useSnippetStore } from "./stores/useSnippetStore";
 import { useTunnelStore } from "./stores/useTunnelStore";
 import { useWorkspaceStore } from "./stores/useWorkspaceStore";
@@ -108,7 +108,9 @@ function App() {
     if (isUnlocked) {
       // Preload all domain data in parallel on unlock so sidebar badges and tabs
       // are instantly available with zero spinner delay.
-      refreshHosts();
+      refreshHosts().then(() => {
+        if (useVaultStore.getState().isUnlocked) restoreSavedSessions(useHostStore.getState().hosts);
+      });
       refreshKeychain();
       useSnippetStore.getState().refresh();
       useTunnelStore.getState().refresh();
