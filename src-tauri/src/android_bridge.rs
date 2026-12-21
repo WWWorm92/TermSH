@@ -29,6 +29,44 @@ pub fn sftp_root(app: &tauri::AppHandle) -> Result<std::path::PathBuf, String> {
 }
 
 #[cfg(target_os = "android")]
+fn storage_info(app: &tauri::AppHandle) -> Result<(String, Option<std::path::PathBuf>), String> {
+    let v: serde_json::Value = app.state::<Bridge>().0.run_mobile_plugin("storageStatus", serde_json::json!({})).map_err(|e| e.to_string())?;
+    let status = v.get("status").and_then(|v| v.as_str()).ok_or("Missing storage status")?.to_owned();
+    let path = if status == "granted" {
+        let path = v.get("path").and_then(|v| v.as_str()).ok_or("Missing storage path")?;
+        Some(std::path::Path::new(path).canonicalize().map_err(|e| e.to_string())?)
+    } else { None };
+    Ok((status, path))
+}
+
+#[cfg(target_os = "android")]
+pub fn shared_sftp_root(app: &tauri::AppHandle) -> Result<Option<std::path::PathBuf>, String> {
+    Ok(storage_info(app)?.1)
+}
+
+#[cfg(target_os = "android")]
+#[tauri::command]
+pub async fn android_storage_status(app: tauri::AppHandle) -> Result<serde_json::Value, String> {
+    let (status, path) = storage_info(&app)?;
+    let root = match path { Some(root) => root, None => sftp_root(&app)? };
+    Ok(serde_json::json!({"status":status,"root":root}))
+}
+
+#[cfg(target_os = "android")]
+#[tauri::command]
+pub async fn android_request_storage_access(app: tauri::AppHandle) -> Result<String, String> {
+    call(&app, "requestStorageAccess", serde_json::json!({}))
+}
+
+#[cfg(not(target_os = "android"))]
+#[tauri::command]
+pub async fn android_storage_status() -> Result<serde_json::Value, String> { Err("Android only".into()) }
+
+#[cfg(not(target_os = "android"))]
+#[tauri::command]
+pub async fn android_request_storage_access() -> Result<String, String> { Err("Android only".into()) }
+
+#[cfg(target_os = "android")]
 #[tauri::command]
 pub async fn android_install_update(app: tauri::AppHandle, version: String) -> Result<String, String> {
     use tokio::io::AsyncWriteExt;
