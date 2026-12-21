@@ -183,6 +183,31 @@ pub(crate) fn unlock_from_keyring_internal(state: &AppState) -> Result<bool, Str
 /// stored key (e.g. first run or keyring cleared). Hard errors (keyring
 /// daemon unavailable) are surfaced as `Err`.
 #[tauri::command]
+pub fn vault_auto_setup(state: State<AppState>) -> Result<bool, String> {
+    if state.db.get_vault_meta("salt").map_err(|e| e.to_string())?.is_some() {
+        return unlock_from_keyring_internal(&state);
+    }
+    if !state.db.list_credentials().map_err(|e| e.to_string())?.is_empty() {
+        return Err("Existing credentials require vault recovery".into());
+    }
+    let salt = VaultManager::generate_salt();
+    let secret = format!("{}{}", Uuid::new_v4(), Uuid::new_v4());
+    let key = VaultManager::derive_key(&secret, &salt)?;
+    let (ct, nonce) = VaultManager::encrypt_with_key(&key, VaultManager::verification_payload())?;
+    let entry = KeyringEntry::new(KEYRING_SERVICE, KEYRING_USER)
+        .map_err(|e| e.to_string())?;
+    let hex: String = key.iter().map(|b| format!("{b:02x}")).collect::<Vec<_>>().join("");
+    // Persist and verify the key before committing the new vault metadata.
+    entry.set_password(&hex).map_err(|e| e.to_string())?;
+    if entry.get_password().map_err(|e| e.to_string())? != hex {
+        return Err("OS keyring verification failed".into());
+    }
+    state.db.rekey_vault(&salt, &ct, &nonce, &[]).map_err(|e| e.to_string())?;
+    state.vault.set_key(key);
+    Ok(true)
+}
+
+#[tauri::command]
 pub fn vault_keyring_unlock(state: State<AppState>) -> Result<bool, String> {
     unlock_from_keyring_internal(&state)
 }
