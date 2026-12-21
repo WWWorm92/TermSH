@@ -34,7 +34,7 @@ export const useUpdateStore = create<UpdateState>((set, get) => ({
   currentVersion: "0.10.0",
   latestVersion: null,
   hasUpdate: false,
-  releaseUrl: "https://github.com/termimus/termimus-ssh/releases",
+  releaseUrl: "https://github.com/WWWorm92/TermSH/releases",
   releaseNotes: null,
   isChecking: false,
   lastChecked: null,
@@ -68,13 +68,13 @@ export const useUpdateStore = create<UpdateState>((set, get) => ({
 
     try {
       let latestTag: string | null = null;
-      let targetUrl = "https://github.com/termimus/termimus-ssh/releases";
+      let targetUrl = "https://github.com/WWWorm92/TermSH/releases";
       let notes: string | null = null;
 
       // 1. Try GitHub Releases API first
       try {
         const releaseRes = await fetch(
-          "https://api.github.com/repos/termimus/termimus-ssh/releases/latest",
+          "https://api.github.com/repos/WWWorm92/TermSH/releases/latest",
           { headers: { Accept: "application/vnd.github.v3+json" } }
         );
         if (releaseRes.ok) {
@@ -92,7 +92,7 @@ export const useUpdateStore = create<UpdateState>((set, get) => ({
       // 2. If no release found, fallback to GitHub Tags API
       if (!latestTag) {
         const tagsRes = await fetch(
-          "https://api.github.com/repos/termimus/termimus-ssh/tags",
+          "https://api.github.com/repos/WWWorm92/TermSH/tags",
           { headers: { Accept: "application/vnd.github.v3+json" } }
         );
         if (tagsRes.ok) {
