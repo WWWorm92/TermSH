@@ -204,3 +204,14 @@
     animation: none;
   }
 }
+
+/* TermSH interface themes; terminal palettes remain independent. */
+:root[data-termsh-theme="slate"] {
+ --canvas:#303846; --surface:#36404e; --surface-low:#29313d; --surface-container:#3c4756; --surface-high:#485668; --surface-highest:#566579; --border:#485668; --border-subtle:#566579; --border-muted:#3c4756; --primary:#93b4ff; --primary-hover:#b4caff;
+}
+:root[data-termsh-theme="graphite"] {
+ --canvas:#202020; --surface:#252525; --surface-low:#1b1b1b; --surface-container:#2d2d2d; --surface-high:#393939; --surface-highest:#484848; --border:#393939; --border-subtle:#484848; --border-muted:#303030;
+}
+:root[data-termsh-theme="warm"] {
+ --canvas:#383532; --surface:#403c38; --surface-low:#302d2a; --surface-container:#48433e; --surface-high:#555049; --surface-highest:#655e55; --border:#555049; --border-subtle:#655e55; --border-muted:#48433e; --primary:#e2b78a; --primary-hover:#f2cda7; --on-primary:#302218;
+}
