@@ -438,12 +438,15 @@ function adjustTerminalFontSize(
     delta === "reset"
       ? defaultSize
       : Math.min(Math.max(currentSize + delta, 9), 24);
+  if (newSize === currentSize) return;
   term.options.fontSize = newSize;
   try {
     fitAddon.fit();
     const cols = term.cols;
     const rows = term.rows;
-    if (cols >= 20 && rows >= 5) {
+    // A zoomed phone may legitimately have fewer columns than a desktop.
+    const mobile = /Android/i.test(navigator.userAgent);
+    if (cols >= (mobile ? 10 : 20) && rows >= (mobile ? 3 : 5)) {
       const entry = terminalPool.get(targetSessionId);
       if (entry) entry.lastSize = { cols, rows };
       const isTargetLocal = targetSessionId.startsWith("local-") || Boolean(useSessionStore.getState().tabs.find((t) => t.id === targetSessionId)?.isLocal);
@@ -1295,6 +1298,80 @@ export function XtermView({ sessionId, hostId, visible, isFocused = true }: Xter
 
     return () => cancelAnimationFrame(frame);
   }, [visible, isFocused, sessionId, isLocal]);
+
+  // Android pinch changes the current terminal's font size, never the WebView scale.
+  // Capture multi-touch before xterm's touch scrolling; leave single-finger scrolling intact.
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!container || !visible || !/Android/i.test(navigator.userAgent)) return;
+
+    let pinch: { first: number; second: number; distance: number; fontSize: number } | null = null;
+    let suppressUntilRelease = false;
+    let pendingSize: number | null = null;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const distance = (a: Touch, b: Touch) => Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
+    const consume = (event: TouchEvent) => {
+      if (event.cancelable) event.preventDefault();
+      event.stopPropagation();
+    };
+    const flush = () => {
+      if (timer !== null) clearTimeout(timer);
+      timer = null;
+      const target = pendingSize;
+      pendingSize = null;
+      const term = termRef.current;
+      const fit = fitAddonRef.current;
+      if (target === null || !term || !fit) return;
+      const current = term.options.fontSize || 13.5;
+      if (Math.abs(target - current) >= 0.5) adjustTerminalFontSize(term, fit, sessionId, target - current);
+    };
+    const start = (event: TouchEvent) => {
+      if (suppressUntilRelease) { consume(event); return; }
+      if (event.touches.length !== 2 || !termRef.current) return;
+      const a = event.touches.item(0);
+      const b = event.touches.item(1);
+      if (!a || !b) return;
+      const d = distance(a, b);
+      if (d < 8) return;
+      pinch = { first: a.identifier, second: b.identifier, distance: d, fontSize: termRef.current.options.fontSize || 13.5 };
+      suppressUntilRelease = true;
+      consume(event);
+    };
+    const move = (event: TouchEvent) => {
+      if (!suppressUntilRelease) return;
+      consume(event);
+      if (!pinch || event.touches.length !== 2) return;
+      const a = Array.from(event.touches).find(touch => touch.identifier === pinch?.first);
+      const b = Array.from(event.touches).find(touch => touch.identifier === pinch?.second);
+      if (!a || !b) return;
+      const ratio = distance(a, b) / pinch.distance;
+      // Quantize to half-pixels and limit costly fit/SSH window-change IPC to about 12 Hz.
+      const size = Math.min(24, Math.max(9, Math.round(pinch.fontSize * ratio * 2) / 2));
+      pendingSize = size;
+      if (timer === null) timer = setTimeout(flush, 80);
+    };
+    const end = (event: TouchEvent) => {
+      if (!suppressUntilRelease) return;
+      consume(event);
+      if (event.touches.length < 2 || event.type === "touchcancel") {
+        flush();
+        pinch = null;
+      }
+      if (event.touches.length === 0 || event.type === "touchcancel") suppressUntilRelease = false;
+    };
+    const options = { capture: true, passive: false };
+    container.addEventListener("touchstart", start, options);
+    container.addEventListener("touchmove", move, options);
+    container.addEventListener("touchend", end, options);
+    container.addEventListener("touchcancel", end, options);
+    return () => {
+      if (timer !== null) clearTimeout(timer);
+      container.removeEventListener("touchstart", start, true);
+      container.removeEventListener("touchmove", move, true);
+      container.removeEventListener("touchend", end, true);
+      container.removeEventListener("touchcancel", end, true);
+    };
+  }, [sessionId, visible]);
 
   // React to theme/font/highlight changes from Settings without reconnecting.
   useEffect(() => {
