@@ -52,6 +52,9 @@ export const DEFAULT_TERMINAL_FONT: TerminalFontSettings = {
 
 interface TerminalThemeState {
   themeId: string;
+  hostThemes: Record<string, string>;
+  setHostTheme: (hostId: string, themeId: string) => void;
+  applyThemeToAllHosts: () => void;
   font: TerminalFontSettings;
   highlight: HighlightSettings;
 
@@ -104,6 +107,9 @@ export const useTerminalThemeStore = create<TerminalThemeState>()(
   persist(
     (set, get) => ({
       themeId: DEFAULT_TERMINAL_THEME_ID,
+      hostThemes: {},
+      setHostTheme: (hostId, themeId) => set(s => { const hostThemes = {...s.hostThemes}; if (themeId) hostThemes[hostId] = themeId; else delete hostThemes[hostId]; return {hostThemes}; }),
+      applyThemeToAllHosts: () => set({hostThemes: {}}),
       font: { ...DEFAULT_TERMINAL_FONT },
       highlight: defaultHighlightSettings(),
 
@@ -125,6 +131,7 @@ export const useTerminalThemeStore = create<TerminalThemeState>()(
       resetDefaults: () =>
         set({
           themeId: DEFAULT_TERMINAL_THEME_ID,
+          hostThemes: {},
           font: { ...DEFAULT_TERMINAL_FONT },
           highlight: defaultHighlightSettings(),
         }),
