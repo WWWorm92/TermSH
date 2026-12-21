@@ -366,7 +366,7 @@ export function Header({
 
       <header
         data-tauri-drag-region="deep"
-        className="flex h-9 w-full select-none items-center bg-[var(--canvas)] border-b border-[var(--border)]"
+        className="flex h-11 w-full select-none items-center bg-[var(--canvas)] border-b border-[var(--border)]"
       >
         {/* macOS: native traffic lights (titleBarStyle: Overlay in
             tauri.macos.conf.json) are drawn by the system on top of this
@@ -377,9 +377,9 @@ export function Header({
         {/* Brand Logo */}
         <div className={`flex h-full items-center shrink-0 pr-1.5 ${isMac ? "" : "pl-2.5"}`}>
           <img
-            src="/logo.png"
-            alt="Termimus"
-            title="Termimus"
+            src="/termsh.svg"
+            alt="TermSH"
+            title="TermSH"
             className="h-5 w-5 rounded object-contain pointer-events-none"
           />
         </div>
@@ -404,7 +404,7 @@ export function Header({
             onClick={onGoHome}
             onContextMenu={(e) => e.stopPropagation()}
             title={t("nav.homeTitle")}
-            className={`group relative flex h-7.5 items-center gap-1.5 rounded-lg px-2.5 text-xs shrink-0 cursor-pointer transition-all select-none ${
+            className={`group relative flex h-9 items-center gap-1.5 rounded-lg px-2.5 text-xs shrink-0 cursor-pointer transition-all select-none ${
               isHomeActive
                 ? "bg-[var(--surface-container)] text-[var(--text-primary)] border border-[var(--border)] shadow-xs font-semibold"
                 : "text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-container)]/60 border border-transparent hover:border-[var(--border)]/40 font-medium"
@@ -512,7 +512,7 @@ export function Header({
                     ? `${tooltipLabel} — ${count} terminals in split screen. Middle-click or ✕ to close.`
                     : `${tooltipLabel} — Drag to reorder/split. Middle-click or ✕ to close.`
                 }
-                className={`group relative flex h-7.5 items-center gap-2 rounded-lg px-2.5 text-xs font-mono min-w-[130px] max-w-[220px] cursor-grab active:cursor-grabbing transition-all select-none ${
+                className={`group relative flex h-7.5 items-center gap-2 rounded-lg px-2.5 text-xs font-medium min-w-[145px] max-w-[240px] cursor-grab active:cursor-grabbing transition-all select-none ${
                   isActive
                     ? "bg-[var(--surface-container)] text-[var(--text-primary)] border border-[var(--border)] shadow-xs font-medium"
                     : "text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-container)]/60 border border-transparent hover:border-[var(--border)]/40"
@@ -533,7 +533,7 @@ export function Header({
                   />
                 )}
 
-                <span className="truncate flex-1 min-w-0 text-center leading-none translate-y-[1px]">{displayLabel}</span>
+                <span className="truncate flex-1 min-w-0 text-left leading-none translate-y-[1px]">{displayLabel}</span>
 
                 {broadcastGroupIds.includes(group.id) && (
                   <span title={t("nav.syncInputActive")} className="flex items-center shrink-0">
