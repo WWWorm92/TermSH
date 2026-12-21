@@ -16,6 +16,8 @@ tree = ET.parse(manifest)
 root = tree.getroot()
 if not any(p.get(a("name")) == "android.permission.REQUEST_INSTALL_PACKAGES" for p in root.findall("uses-permission")):
     root.insert(0, ET.Element("uses-permission", {a("name"): "android.permission.REQUEST_INSTALL_PACKAGES"}))
+if not any(p.get(a("name")) == "android.permission.MANAGE_EXTERNAL_STORAGE" for p in root.findall("uses-permission")):
+    root.insert(0, ET.Element("uses-permission", {a("name"): "android.permission.MANAGE_EXTERNAL_STORAGE"}))
 application = root.find("application")
 assert application is not None
 provider_name = "com.wworm92.termsh.TermshUpdateFileProvider"
