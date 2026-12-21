@@ -50,6 +50,8 @@ jobs:
         run: bun install --frozen-lockfile
       - name: Initialize Android Gradle project
         run: bun run tauri android init --ci --skip-targets-install
+      - name: Install Android native bridge
+        run: python3 src-tauri/android-native/prepare.py
       - name: Generate TermSH launcher icons
         run: bun run tauri icon public/termsh.svg
       - name: Check release signing configuration
