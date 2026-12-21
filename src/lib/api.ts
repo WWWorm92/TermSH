@@ -298,6 +298,7 @@ export interface AiStreamChunk {
 export const api = {
   // Vault
   getVaultStatus: () => invoke<VaultStatus>("vault_status"),
+  autoSetupVault: () => invoke<boolean>("vault_auto_setup"),
   setupVault: (password: string) => invoke<void>("vault_setup", { password }),
   unlockVault: (password: string) => invoke<boolean>("vault_unlock", { password }),
   lockVault: () => invoke<void>("vault_lock"),
