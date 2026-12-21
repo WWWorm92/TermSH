@@ -40,7 +40,7 @@ jobs:
         with:
           tagName: v__VERSION__
           releaseName: TermSH v__VERSION__
-          releaseBody: TermSH 0.10.7 - signed updater verification and startup stability.
+          releaseBody: TermSH 0.10.7 - signed updates, startup stability and extended OS detection.
           releaseDraft: true
           prerelease: false
           includeUpdaterJson: true
