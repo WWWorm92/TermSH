@@ -63,7 +63,8 @@ function colorOf(ref: ColorRef, semantic: TerminalSemanticColors): string {
 }
 
 export function TerminalThemeTab() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const applyAll = useTerminalThemeStore(s => s.applyThemeToAllHosts);
   const themeId = useTerminalThemeStore((s) => s.themeId);
   const setThemeId = useTerminalThemeStore((s) => s.setThemeId);
   const font = useTerminalThemeStore((s) => s.font);
@@ -151,6 +152,7 @@ export function TerminalThemeTab() {
             })}
           </div>
 
+          <button type="button" onClick={applyAll} className="rounded-lg border border-[var(--border)] px-3 py-2 text-xs hover:bg-[var(--surface-high)]">{i18n.language.startsWith("ru") ? "Применить тему ко всем хостам (сбросить индивидуальные темы)" : "Apply to all hosts (clear individual themes)"}</button>
           <TerminalPreview theme={theme} font={font} />
 
           {theme.suggestedFont && (
