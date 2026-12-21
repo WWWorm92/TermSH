@@ -11,7 +11,6 @@ import { captureGroupAsPreset, detectPresetLayout } from "../../lib/workspaceLay
 import { PaneContainer } from "./PaneContainer";
 import { PaneView } from "./PaneView";
 import { RightPanel } from "./RightPanel";
-import { useAiStore } from "../../stores/useAiStore";
 
 interface TerminalWorkspaceProps {
   visible: boolean;
@@ -88,20 +87,6 @@ export function TerminalWorkspace({ visible, onOpenWorkspaces }: TerminalWorkspa
       if (e.altKey && e.key.toLowerCase() === "s") {
         e.preventDefault();
         useSnippetStore.getState().toggleSidebar();
-      }
-      // Alt+I (Linux/Win) / Cmd+I (Mac) toggles the AI Copilot tab of the right panel.
-      // Not Ctrl+I: that is the Tab control byte (0x09) remote apps rely on.
-      // Skip when xterm's key handler already consumed it (it calls preventDefault
-      // but the event still bubbles here) — otherwise the sidebar toggles twice.
-      const isMac = navigator.platform.toUpperCase().includes("MAC");
-      if (
-        !e.defaultPrevented &&
-        (isMac ? e.metaKey : e.altKey && !e.ctrlKey && !e.metaKey) &&
-        !e.shiftKey &&
-        e.key.toLowerCase() === "i"
-      ) {
-        e.preventDefault();
-        useAiStore.getState().toggleSidebar();
       }
     };
     window.addEventListener("keydown", handleKeyDown);
