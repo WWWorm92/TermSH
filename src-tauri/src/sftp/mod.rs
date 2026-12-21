@@ -259,15 +259,17 @@ impl SftpManager {
             .await
             .map_err(|e| format!("Failed to open local file: {e}"))?;
 
+        let temp_path = format!("{remote_path}.termsh-{}.part", uuid::Uuid::new_v4());
         let mut remote_file = conn
             .sftp
             .open_with_flags(
-                remote_path,
-                OpenFlags::CREATE | OpenFlags::TRUNCATE | OpenFlags::WRITE,
+                &temp_path,
+                OpenFlags::CREATE | OpenFlags::EXCLUDE | OpenFlags::WRITE,
             )
             .await
             .map_err(|e| format!("Failed to create remote file: {e}"))?;
 
+        let result: Result<(), String> = async {
         on_progress(0, total_bytes);
         let mut bytes_done: u64 = 0;
         // One event per 64KB chunk would flood the IPC channel; ~10 updates
@@ -300,8 +302,23 @@ impl SftpManager {
             .shutdown()
             .await
             .map_err(|e| format!("Error closing remote file: {e}"))?;
+        if total_bytes != 0 && bytes_done != total_bytes {
+            return Err(format!("Incomplete transfer: {bytes_done}/{total_bytes} bytes"));
+        }
+        Ok(())
+        }.await;
+        drop(remote_file);
+        if let Err(e) = result {
+            let _ = conn.sftp.remove_file(&temp_path).await;
+            return Err(e);
+        }
+        // Some SFTP v3 servers cannot replace an existing destination via rename.
+        // Never delete the original to work around that limitation.
+        if let Err(e) = conn.sftp.rename(&temp_path, remote_path).await {
+            let _ = conn.sftp.remove_file(&temp_path).await;
+            return Err(format!("Failed to commit remote file safely: {e}"));
+        }
         on_progress(total_bytes, total_bytes);
-
         Ok(())
     }
 
@@ -328,10 +345,13 @@ impl SftpManager {
             .await
             .map_err(|e| format!("Failed to open remote file: {e}"))?;
 
-        let mut local_file = tokio::fs::File::create(local_path)
+        // Stage beside the destination so an interrupted download cannot truncate it.
+        let temp_path = format!("{local_path}.termsh-{}.part", uuid::Uuid::new_v4());
+        let mut local_file = tokio::fs::OpenOptions::new().write(true).create_new(true).open(&temp_path)
             .await
             .map_err(|e| format!("Failed to create local file: {e}"))?;
 
+        let result: Result<(), String> = async {
         on_progress(0, total_bytes);
         let mut bytes_done: u64 = 0;
         let mut last_emit = Instant::now();
@@ -358,8 +378,22 @@ impl SftpManager {
             .flush()
             .await
             .map_err(|e| format!("Error flushing local file: {e}"))?;
+        if total_bytes != 0 && bytes_done != total_bytes {
+            return Err(format!("Incomplete download: {bytes_done}/{total_bytes} bytes"));
+        }
+        local_file.sync_all().await.map_err(|e| format!("Failed to sync downloaded file: {e}"))?;
+        Ok(())
+        }.await;
+        drop(local_file);
+        if let Err(e) = result {
+            let _ = tokio::fs::remove_file(&temp_path).await;
+            return Err(e);
+        }
+        if let Err(e) = tokio::fs::rename(&temp_path, local_path).await {
+            let _ = tokio::fs::remove_file(&temp_path).await;
+            return Err(format!("Failed to commit downloaded file: {e}"));
+        }
         on_progress(total_bytes, total_bytes);
-
         Ok(())
     }
 
@@ -388,15 +422,17 @@ impl SftpManager {
             .await
             .map_err(|e| format!("Failed to open source remote file: {e}"))?;
 
+        let temp_path = format!("{dst_path}.termsh-{}.part", uuid::Uuid::new_v4());
         let mut dst_file = dst_conn
             .sftp
             .open_with_flags(
-                dst_path,
-                OpenFlags::CREATE | OpenFlags::TRUNCATE | OpenFlags::WRITE,
+                &temp_path,
+                OpenFlags::CREATE | OpenFlags::EXCLUDE | OpenFlags::WRITE,
             )
             .await
             .map_err(|e| format!("Failed to create destination remote file: {e}"))?;
 
+        let result: Result<(), String> = async {
         on_progress(0, total_bytes);
         let mut bytes_done: u64 = 0;
         let mut last_emit = Instant::now();
@@ -427,8 +463,23 @@ impl SftpManager {
             .shutdown()
             .await
             .map_err(|e| format!("Error closing destination file: {e}"))?;
+        if total_bytes != 0 && bytes_done != total_bytes {
+            return Err(format!("Incomplete transfer: {bytes_done}/{total_bytes} bytes"));
+        }
+        Ok(())
+        }.await;
+        drop(dst_file);
+        if let Err(e) = result {
+            let _ = dst_conn.sftp.remove_file(&temp_path).await;
+            return Err(e);
+        }
+        // Some SFTP v3 servers cannot replace an existing destination via rename.
+        // Never delete the original to work around that limitation.
+        if let Err(e) = dst_conn.sftp.rename(&temp_path, dst_path).await {
+            let _ = dst_conn.sftp.remove_file(&temp_path).await;
+            return Err(format!("Failed to commit remote file safely: {e}"));
+        }
         on_progress(total_bytes, total_bytes);
-
         Ok(())
     }
 
