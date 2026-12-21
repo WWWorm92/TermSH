@@ -600,6 +600,27 @@ fn resolve_host_auth(state: &AppState, host: &Host) -> Result<SshAuth, String> {
 }
 
 #[tauri::command]
+pub async fn host_detect_os(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    host_id: String,
+) -> Result<String, String> {
+    let host = state.db.get_host(&host_id).map_err(|e| e.to_string())?
+        .ok_or_else(|| "Host not found".to_string())?;
+    if host.os_icon.as_deref().unwrap_or("").starts_with("manual:") {
+        return Err("Manual OS icon selected. Set OS to Auto-detect first.".into());
+    }
+    if host.jump_host_id.is_some() {
+        return Err("OS detection via Jump Host is not supported yet.".into());
+    }
+    let auth = resolve_host_auth(&state, &host)?;
+    tokio::time::timeout(std::time::Duration::from_secs(75),
+        crate::ssh::detect_os_via_exec(&app, state.db.clone(), host.address, host.port, host.username, auth, host_id))
+        .await.map_err(|_| "OS detection timed out".to_string())?
+        .ok_or_else(|| "Could not detect OS using stored SSH credentials".to_string())
+}
+
+#[tauri::command]
 pub async fn ssh_connect(
     app: AppHandle,
     state: State<'_, AppState>,
