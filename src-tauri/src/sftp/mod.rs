@@ -1,15 +1,17 @@
+use futures_util::{stream, StreamExt};
 use russh::client::{self, Handle};
 use russh_sftp::client::SftpSession;
 use russh_sftp::protocol::OpenFlags;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::fs;
+use std::future::Future;
 use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant, UNIX_EPOCH};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tauri::AppHandle;
-use tokio::sync::Mutex;
+use tokio::sync::{watch, Mutex};
 
 use crate::db::Database;
 use crate::ssh::{SshAuth, SshClientHandler};
@@ -32,14 +34,79 @@ pub struct SftpConnection {
     _handle: Handle<SshClientHandler>,
 }
 
+/// A sticky cancellation signal: a cancel arriving before the copy starts
+/// is observed just like a cancel during a blocked read or write.
+pub struct TransferCancellation {
+    signal: watch::Sender<bool>,
+}
+
+impl TransferCancellation {
+    fn new() -> Self {
+        let (signal, _) = watch::channel(false);
+        Self { signal }
+    }
+
+    fn cancel(&self) {
+        self.signal.send_replace(true);
+    }
+
+    fn check(&self) -> Result<(), String> {
+        if *self.signal.borrow() {
+            Err("Transfer cancelled.".to_string())
+        } else {
+            Ok(())
+        }
+    }
+
+    async fn run<T>(
+        &self,
+        work: impl Future<Output = Result<T, String>>,
+    ) -> Result<T, String> {
+        let mut signal = self.signal.subscribe();
+        tokio::select! {
+            biased;
+            _ = signal.wait_for(|cancelled| *cancelled) => Err("Transfer cancelled.".to_string()),
+            result = work => result,
+        }
+    }
+}
+
 pub struct SftpManager {
     connections: Mutex<HashMap<String, Arc<SftpConnection>>>,
+    transfers: Mutex<HashMap<String, Arc<TransferCancellation>>>,
 }
 
 impl SftpManager {
     pub fn new() -> Self {
         SftpManager {
             connections: Mutex::new(HashMap::new()),
+            transfers: Mutex::new(HashMap::new()),
+        }
+    }
+
+    pub async fn begin_transfer(&self) -> String {
+        let id = uuid::Uuid::new_v4().to_string();
+        self.transfers.lock().await.insert(id.clone(), Arc::new(TransferCancellation::new()));
+        id
+    }
+
+    pub async fn transfer_cancellation(&self, id: Option<&str>) -> Result<Arc<TransferCancellation>, String> {
+        match id {
+            Some(id) => self.transfers.lock().await.get(id).cloned()
+                .ok_or_else(|| "Transfer queue not found.".to_string()),
+            None => Ok(Arc::new(TransferCancellation::new())),
+        }
+    }
+
+    pub async fn cancel_transfer(&self, id: &str) {
+        if let Some(token) = self.transfers.lock().await.get(id) {
+            token.cancel();
+        }
+    }
+
+    pub async fn end_transfer(&self, id: &str) {
+        if let Some(token) = self.transfers.lock().await.remove(id) {
+            token.cancel();
         }
     }
 
@@ -223,21 +290,28 @@ impl SftpManager {
         paths: &[String],
     ) -> Result<Vec<Option<FileEntry>>, String> {
         let conn = self.connection(session_id).await?;
-        let mut result = Vec::with_capacity(paths.len());
-        for path in paths {
-            let entry = conn.sftp.metadata(path).await.ok().map(|md| FileEntry {
-                name: Path::new(path)
-                    .file_name()
-                    .map(|s| s.to_string_lossy().to_string())
-                    .unwrap_or_else(|| path.clone()),
-                path: path.clone(),
-                is_dir: md.is_dir(),
-                size: md.size.unwrap_or(0),
-                modified: md.mtime.map(|t| t as u64),
-                permissions: md.permissions,
-            });
-            result.push(entry);
-        }
+        // Keep the result order aligned with the supplied paths while allowing
+        // multiple SFTP requests in flight on high-latency links.
+        let result = stream::iter(paths.iter())
+            .map(|path| {
+                let conn = &conn;
+                async move {
+                    conn.sftp.metadata(path).await.ok().map(|md| FileEntry {
+                        name: Path::new(path)
+                            .file_name()
+                            .map(|s| s.to_string_lossy().to_string())
+                            .unwrap_or_else(|| path.clone()),
+                        path: path.clone(),
+                        is_dir: md.is_dir(),
+                        size: md.size.unwrap_or(0),
+                        modified: md.mtime.map(|t| t as u64),
+                        permissions: md.permissions,
+                    })
+                }
+            })
+            .buffered(8)
+            .collect()
+            .await;
         Ok(result)
     }
 
@@ -246,8 +320,10 @@ impl SftpManager {
         session_id: &str,
         local_path: &str,
         remote_path: &str,
+        cancellation: &TransferCancellation,
         on_progress: &(dyn Fn(u64, u64) + Send + Sync),
     ) -> Result<(), String> {
+        cancellation.check()?;
         let conn = self.connection(session_id).await?;
 
         let total_bytes = tokio::fs::metadata(local_path)
@@ -269,7 +345,7 @@ impl SftpManager {
             .await
             .map_err(|e| format!("Failed to create remote file: {e}"))?;
 
-        let result: Result<(), String> = async {
+        let result: Result<(), String> = cancellation.run(async {
         on_progress(0, total_bytes);
         let mut bytes_done: u64 = 0;
         // One event per 64KB chunk would flood the IPC channel; ~10 updates
@@ -306,16 +382,16 @@ impl SftpManager {
             return Err(format!("Incomplete transfer: {bytes_done}/{total_bytes} bytes"));
         }
         Ok(())
-        }.await;
+        }).await.and_then(|()| cancellation.check());
         drop(remote_file);
         if let Err(e) = result {
-            let _ = conn.sftp.remove_file(&temp_path).await;
+            let _ = tokio::time::timeout(Duration::from_secs(5), conn.sftp.remove_file(&temp_path)).await;
             return Err(e);
         }
         // Some SFTP v3 servers cannot replace an existing destination via rename.
         // Never delete the original to work around that limitation.
         if let Err(e) = conn.sftp.rename(&temp_path, remote_path).await {
-            let _ = conn.sftp.remove_file(&temp_path).await;
+            let _ = tokio::time::timeout(Duration::from_secs(5), conn.sftp.remove_file(&temp_path)).await;
             return Err(format!("Failed to commit remote file safely: {e}"));
         }
         on_progress(total_bytes, total_bytes);
@@ -327,8 +403,10 @@ impl SftpManager {
         session_id: &str,
         remote_path: &str,
         local_path: &str,
+        cancellation: &TransferCancellation,
         on_progress: &(dyn Fn(u64, u64) + Send + Sync),
     ) -> Result<(), String> {
+        cancellation.check()?;
         let conn = self.connection(session_id).await?;
 
         let total_bytes = conn
@@ -351,7 +429,7 @@ impl SftpManager {
             .await
             .map_err(|e| format!("Failed to create local file: {e}"))?;
 
-        let result: Result<(), String> = async {
+        let result: Result<(), String> = cancellation.run(async {
         on_progress(0, total_bytes);
         let mut bytes_done: u64 = 0;
         let mut last_emit = Instant::now();
@@ -383,7 +461,7 @@ impl SftpManager {
         }
         local_file.sync_all().await.map_err(|e| format!("Failed to sync downloaded file: {e}"))?;
         Ok(())
-        }.await;
+        }).await.and_then(|()| cancellation.check());
         drop(local_file);
         if let Err(e) = result {
             let _ = tokio::fs::remove_file(&temp_path).await;
@@ -403,8 +481,10 @@ impl SftpManager {
         src_path: &str,
         dst_session_id: &str,
         dst_path: &str,
+        cancellation: &TransferCancellation,
         on_progress: &(dyn Fn(u64, u64) + Send + Sync),
     ) -> Result<(), String> {
+        cancellation.check()?;
         let src_conn = self.connection(src_session_id).await?;
         let dst_conn = self.connection(dst_session_id).await?;
 
@@ -432,7 +512,7 @@ impl SftpManager {
             .await
             .map_err(|e| format!("Failed to create destination remote file: {e}"))?;
 
-        let result: Result<(), String> = async {
+        let result: Result<(), String> = cancellation.run(async {
         on_progress(0, total_bytes);
         let mut bytes_done: u64 = 0;
         let mut last_emit = Instant::now();
@@ -467,16 +547,16 @@ impl SftpManager {
             return Err(format!("Incomplete transfer: {bytes_done}/{total_bytes} bytes"));
         }
         Ok(())
-        }.await;
+        }).await.and_then(|()| cancellation.check());
         drop(dst_file);
         if let Err(e) = result {
-            let _ = dst_conn.sftp.remove_file(&temp_path).await;
+            let _ = tokio::time::timeout(Duration::from_secs(5), dst_conn.sftp.remove_file(&temp_path)).await;
             return Err(e);
         }
         // Some SFTP v3 servers cannot replace an existing destination via rename.
         // Never delete the original to work around that limitation.
         if let Err(e) = dst_conn.sftp.rename(&temp_path, dst_path).await {
-            let _ = dst_conn.sftp.remove_file(&temp_path).await;
+            let _ = tokio::time::timeout(Duration::from_secs(5), dst_conn.sftp.remove_file(&temp_path)).await;
             return Err(format!("Failed to commit remote file safely: {e}"));
         }
         on_progress(total_bytes, total_bytes);
@@ -639,4 +719,35 @@ pub fn read_local_text_file(path: &Path) -> Result<String, String> {
 
 pub fn write_local_text_file(path: &Path, content: &str) -> Result<(), String> {
     fs::write(path, content).map_err(|e| format!("Cannot write to local file: {e}"))
+}
+
+#[cfg(test)]
+mod cancellation_tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn cancellation_is_sticky_before_copy() {
+        let token = TransferCancellation::new();
+        token.cancel();
+        assert!(token.check().is_err());
+        assert!(token.run(async { Ok(42) }).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn cancellation_interrupts_blocked_io() {
+        let token = Arc::new(TransferCancellation::new());
+        let other = token.clone();
+        let task = tokio::spawn(async move {
+            token.run(std::future::pending::<Result<(), String>>()).await
+        });
+        tokio::task::yield_now().await;
+        other.cancel();
+        assert!(tokio::time::timeout(Duration::from_secs(1), task).await.unwrap().unwrap().is_err());
+    }
+
+    #[tokio::test]
+    async fn normal_copy_finishes() {
+        let token = TransferCancellation::new();
+        assert_eq!(token.run(async { Ok(42) }).await.unwrap(), 42);
+    }
 }
