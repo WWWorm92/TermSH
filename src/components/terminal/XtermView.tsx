@@ -49,6 +49,7 @@ import {
   setInputTracker,
   lineClearSequence,
   disposeInputTracker,
+  resetInputTracker,
 } from "../../lib/inputTracker";
 import { runConfirmationFor, isProductionHost } from "./AiRunConfirmDialog";
 
@@ -687,7 +688,6 @@ export function disposeTerminalSession(sessionId: string) {
     }
   }
 
-  terminalPool.delete(sessionId);
   disposeInputTracker(sessionId);
   useAiStore.getState().forgetSession(sessionId);
 }
@@ -839,8 +839,21 @@ export function XtermView({ sessionId, hostId, visible, isFocused = true }: Xter
     }
   };
 
+  const scheduleReconnect = (entry: TerminalSessionEntry, retry: () => void) => {
+    if (adhoc || !useVaultStore.getState().isUnlocked || entry.reconnectTimer) return;
+    const attempts = (entry.reconnectAttempts ?? 0) + 1;
+    if (attempts > 5) return;
+    entry.reconnectAttempts = attempts;
+    const delay = Math.min(30000, 2000 * 2 ** (attempts - 1));
+    entry.reconnectTimer = setTimeout(() => {
+      entry.reconnectTimer = undefined;
+      if (terminalPool.get(sessionId) !== entry || !useVaultStore.getState().isUnlocked) return;
+      retry();
+    }, delay);
+  };
+
   const startConnection = useCallback(
-    (cols: number, rows: number) => {
+    function connectTerminal(cols: number, rows: number) {
       if (isLocal) {
         setIsConnected(true);
         setConnected(sessionId, true);
@@ -912,6 +925,12 @@ export function XtermView({ sessionId, hostId, visible, isFocused = true }: Xter
           setConnectionError(errStr);
           setError(sessionId, errStr);
           poolEntry.term.write(`\r\n\x1b[31mFailed to connect: ${errStr}\x1b[0m\r\n`);
+          // Retry network errors only, never loop on credential/host-key rejection.
+          if ((entry.reconnectAttempts ?? 0) > 0 &&
+              /connection refused|connection reset|connection failed|timed? out|unreachable|broken pipe|failed to reach|handshake failed|connection to target failed/i.test(errStr) &&
+              !/host.?key|fingerprint|authenticat|password|denied|cancel/i.test(errStr)) {
+            scheduleReconnect(entry, () => connectTerminal(entry.lastSize.cols || 80, entry.lastSize.rows || 24));
+          }
         });
     },
     [hostId, sessionId, host, adhoc, setConnected, setError, isLocal]
@@ -1107,14 +1126,7 @@ export function XtermView({ sessionId, hostId, visible, isFocused = true }: Xter
           setError(sessionId, entry.connectionError);
           resetInputTracker(sessionId);
           term.write("\r\n\x1b[33mSSH connection lost. Reconnecting...\x1b[0m\r\n");
-          if (adhoc || !useVaultStore.getState().isUnlocked) return;
-          entry.reconnectAttempts = (entry.reconnectAttempts ?? 0) + 1;
-          if (entry.reconnectAttempts > 5) return;
-          const delay = Math.min(30000, 2000 * 2 ** (entry.reconnectAttempts - 1));
-          entry.reconnectTimer = setTimeout(() => {
-            if (terminalPool.get(sessionId) !== entry || !useVaultStore.getState().isUnlocked) return;
-            startConnection(entry.lastSize.cols || 80, entry.lastSize.rows || 24);
-          }, delay);
+          scheduleReconnect(entry, () => startConnection(entry.lastSize.cols || 80, entry.lastSize.rows || 24));
         }).then((unlisten) => unlistenFns.push(unlisten));
 
         listen<SshProgressEvent>(`ssh-progress-${sessionId}`, (event) => {
