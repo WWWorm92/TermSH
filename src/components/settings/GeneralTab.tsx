@@ -15,6 +15,7 @@ export function GeneralTab() {
 
   return (
     <div className="space-y-5">
+      <InterfaceThemePicker />
       {/* ── Section 1: Language ────────────────────────────────────────────── */}
       <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface-low)] p-5 shadow-sm">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -176,4 +177,24 @@ export function GeneralTab() {
       </div>
     </div>
   );
+}
+
+function InterfaceThemePicker() {
+  const { t, i18n } = useTranslation();
+  const ru = i18n.language.startsWith("ru");
+  const themes = [
+    { id: "gray", label: ru ? "Серая" : "Gray", colors: ["#292929","#303030","#818cf8"] },
+    { id: "graphite", label: ru ? "Графит" : "Graphite", colors: ["#1b1b1b","#202020","#818cf8"] },
+    { id: "slate", label: ru ? "Сланец" : "Slate", colors: ["#29313d","#303846","#93b4ff"] },
+    { id: "warm", label: ru ? "Тёплая" : "Warm", colors: ["#302d2a","#383532","#e2b78a"] },
+  ];
+  return <section className="rounded-xl border border-[var(--border)] bg-[var(--surface-low)] p-5">
+    <h3 className="text-sm font-semibold mb-3">{t("settings.interfaceTheme", { defaultValue: ru ? "Тема интерфейса" : "Interface theme" })}</h3>
+    <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+      {themes.map(theme => <button key={theme.id} type="button" className="rounded-lg border border-[var(--border-subtle)] p-2 text-left hover:border-[var(--primary)] focus-visible:outline-2 focus-visible:outline-[var(--primary)]" onClick={() => { document.documentElement.dataset.termshTheme = theme.id; try { localStorage.setItem("termsh-interface-theme", theme.id); } catch {} }}>
+        <div className="flex h-12 overflow-hidden rounded-md mb-2" style={{background:theme.colors[1]}}><div className="w-1/4" style={{background:theme.colors[0]}}/><div className="m-2 h-2 w-8 rounded" style={{background:theme.colors[2]}}/></div>
+        <span className="text-xs">{theme.label}</span>
+      </button>)}
+    </div>
+  </section>;
 }
