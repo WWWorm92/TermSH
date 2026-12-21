@@ -1298,7 +1298,8 @@ export function XtermView({ sessionId, hostId, visible, isFocused = true }: Xter
 
   // React to theme/font/highlight changes from Settings without reconnecting.
   useEffect(() => {
-    const unsub = useTerminalThemeStore.subscribe(() => {
+    const unsub = useTerminalThemeStore.subscribe((next, prev) => {
+      if ((next.hostThemes[hostId] || next.themeId) === (prev.hostThemes[hostId] || prev.themeId) && next.font === prev.font) return;
       const poolEntry = terminalPool.get(sessionId);
       if (!poolEntry) return;
       try {
@@ -1310,7 +1311,7 @@ export function XtermView({ sessionId, hostId, visible, isFocused = true }: Xter
     return () => {
       unsub();
     };
-  }, [sessionId]);
+  }, [sessionId, hostId]);
 
   const handleRetry = () => {
     const entry = terminalPool.get(sessionId);
