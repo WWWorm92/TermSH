@@ -256,7 +256,7 @@ pub async fn vault_biometric_unlock(state: State<'_, AppState>) -> Result<bool, 
     }
 
     let authenticated = tokio::task::spawn_blocking(|| {
-        crate::biometric::authenticate("Unlock Termimus Vault")
+        crate::biometric::authenticate("Unlock TermSH Vault")
     })
     .await
     .map_err(|e| format!("Biometric auth task error: {e}"))??;
@@ -1984,7 +1984,7 @@ pub async fn sync_push(
 ) -> Result<u64, String> {
     let password = sync_password.trim();
     if password.is_empty() {
-        return Err("Sync Passphrase is required. Termimus enforces zero-knowledge E2EE encryption before uploading to the relay.".to_string());
+        return Err("Sync Passphrase is required. TermSH enforces zero-knowledge E2EE encryption before uploading to the relay.".to_string());
     }
 
     // See sync_pull: never push a bundle encrypted under a vault key that
