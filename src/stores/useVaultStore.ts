@@ -96,10 +96,10 @@ export const useVaultStore = create<VaultState>((set, get) => ({
       set({ isInitialized: true, isUnlocked: true, isUnlockPromptOpen: false });
 
       // Auto-save to keyring if the user has keyring or biometrics enabled.
-      const { useOsKeyring, useBiometrics } = useSettingsStore.getState();
-      if (useOsKeyring || useBiometrics) {
+      {
         try {
           await api.saveVaultKeyring();
+          useSettingsStore.getState().setUseOsKeyring(true);
         } catch {
           // Non-fatal — keyring save failure shouldn't block vault setup.
         }
@@ -117,10 +117,10 @@ export const useVaultStore = create<VaultState>((set, get) => ({
       set({ isUnlocked: true, isAppLocked: false, isUnlockPromptOpen: false });
 
       // Refresh keyring entry after a successful manual unlock.
-      const { useOsKeyring, useBiometrics } = useSettingsStore.getState();
-      if (useOsKeyring || useBiometrics) {
+      {
         try {
           await api.saveVaultKeyring();
+          useSettingsStore.getState().setUseOsKeyring(true);
         } catch {
           // Non-fatal.
         }
