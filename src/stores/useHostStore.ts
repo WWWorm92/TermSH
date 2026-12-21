@@ -20,7 +20,7 @@ interface HostState {
 
   refresh: () => Promise<void>;
   updateHostOsIcon: (hostId: string, osIcon: string) => void;
-  saveHost: (input: HostInput, hostId?: string) => Promise<void>;
+  saveHost: (input: HostInput, hostId?: string) => Promise<Host>;
   deleteHost: (id: string) => Promise<void>;
 
   saveFolder: (name: string, parentId?: string, id?: string) => Promise<void>;
@@ -78,9 +78,10 @@ export const useHostStore = create<HostState>((set, get) => ({
   },
 
   saveHost: async (input: HostInput, hostId?: string) => {
-    await api.saveHost(input, hostId);
+    const saved = await api.saveHost(input, hostId);
     await get().refresh();
     import("./useSyncStore").then((m) => m.useSyncStore.getState().triggerAutoPush()).catch(() => {});
+    return saved;
   },
 
   deleteHost: async (id: string) => {
