@@ -53,16 +53,30 @@ export type DistroType =
   | "raspbian"
   | "amazon"
   | "linux"
+  | "windows"
+  | "macos"
+  | "freebsd"
+  | "openbsd"
+  | "netbsd"
+  | "openwrt"
+  | "esxi"
   | "generic";
 
 interface DistroMeta {
   type: DistroType;
   label: string;
-  icon: SimpleIcon;
+  icon: Pick<SimpleIcon, 'path'>;
   bgColor: string;
 }
 
 const DISTRO_MAP: Record<DistroType, DistroMeta> = {
+  windows: { type: "windows", label: "Windows", bgColor: "#0078d4", icon: { path: "M2 3 11 2V11H2ZM13 2 22 1V11H13ZM2 13H11V22L2 21ZM13 13H22V23L13 22Z" } },
+  macos: { type: "macos", label: "macOS", bgColor: "#555563", icon: { path: "M3 3H21V17H3ZM5 5V15H19V5ZM10 18H14V20H18V22H6V20H10Z" } },
+  freebsd: { type: "freebsd", label: "FreeBSD", bgColor: "#ab2b28", icon: { path: "M4 2 9 6A9 9 0 0 1 15 6L20 2 19 9A9 9 0 1 1 5 9Z" } },
+  openbsd: { type: "openbsd", label: "OpenBSD", bgColor: "#c68d18", icon: { path: "M12 1 15 7 22 5 19 12 23 17 16 18 12 23 8 18 1 17 5 12 2 5 9 7Z" } },
+  netbsd: { type: "netbsd", label: "NetBSD", bgColor: "#d46b20", icon: { path: "M4 2H6V23H4ZM7 3 22 7 7 13Z" } },
+  openwrt: { type: "openwrt", label: "OpenWrt", bgColor: "#1685a9", icon: { path: "M2 15H22V21H2ZM5 17H7V19H5ZM9 17H11V19H9ZM12 3 22 12H18L12 7 6 12H2Z" } },
+  esxi: { type: "esxi", label: "VMware ESXi", bgColor: "#58758a", icon: { path: "M2 3H14V15H2ZM10 9H22V21H10ZM12 11V19H20V11Z" } },
   ubuntu: {
     type: "ubuntu",
     label: siUbuntu.title,
@@ -203,14 +217,21 @@ const DISTRO_MAP: Record<DistroType, DistroMeta> = {
   },
   generic: {
     type: "generic",
-    label: "Linux",
-    icon: siLinux,
-    bgColor: "#2563eb",
+    label: "Unknown OS",
+    icon: { path: "M3 3H21V10H3ZM3 12H21V19H3ZM5 5V8H8V5ZM5 14V17H8V14Z" },
+    bgColor: "#626270",
   },
 };
 
 export const DISTRO_OPTIONS: { id: string; label: string }[] = [
   { id: "", label: "Auto-detect on SSH login" },
+  { id: "windows", label: "Windows" },
+  { id: "macos", label: "macOS" },
+  { id: "freebsd", label: "FreeBSD" },
+  { id: "openbsd", label: "OpenBSD" },
+  { id: "netbsd", label: "NetBSD" },
+  { id: "openwrt", label: "OpenWrt" },
+  { id: "esxi", label: "VMware ESXi" },
   { id: "ubuntu", label: siUbuntu.title },
   { id: "debian", label: siDebian.title },
   { id: "alpine", label: siAlpinelinux.title },
@@ -249,6 +270,7 @@ function heuristicDistro(host: Host): DistroType {
     .join(" ")
     .toLowerCase();
 
+  if (/\b(windows|win10|win11|winserver)\b/.test(combined)) return "windows";
   if (combined.includes("ubuntu")) return "ubuntu";
   if (combined.includes("kali")) return "kali";
   if (combined.includes("mint")) return "mint";
