@@ -467,8 +467,8 @@ pub fn host_save(state: State<AppState>, input: HostInput, host_id: Option<Strin
     }
 
     let last_connected_at = existing.as_ref().and_then(|h| h.last_connected_at.clone());
-    let os_icon = if input.os_icon.is_some() {
-        input.os_icon
+    let os_icon = if let Some(icon) = input.os_icon {
+        if icon.is_empty() { None } else { Some(format!("manual:{}", icon.strip_prefix("manual:").unwrap_or(&icon))) }
     } else {
         existing.as_ref().and_then(|h| h.os_icon.clone())
     };
