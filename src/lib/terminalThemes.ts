@@ -34,7 +34,7 @@ export interface TerminalTheme {
 const OBSIDIAN: TerminalTheme = {
   id: "obsidian",
   label: "Terminal Obsidian",
-  description: "Default Termimus theme",
+  description: "Default TermSH theme",
   xterm: {
     background: "#0a0e14",
     foreground: "#f0f6fc",
@@ -72,9 +72,15 @@ const OBSIDIAN: TerminalTheme = {
 
 export const TERMINAL_THEMES: TerminalTheme[] = [
   OBSIDIAN,
+{"id":"tokyo-night","label":"Tokyo Night","description":"Tokyo Night","xterm":{"background":"#1a1b26","foreground":"#c0caf5","cursor":"#c0caf5","cursorAccent":"#1a1b26","selectionBackground":"#7aa2f755","black":"#1a1b26","red":"#f7768e","green":"#9ece6a","yellow":"#e0af68","blue":"#7aa2f7","magenta":"#bb9af7","cyan":"#7dcfff","white":"#c0caf5","brightBlack":"#777777","brightRed":"#f7768e","brightGreen":"#9ece6a","brightYellow":"#e0af68","brightBlue":"#7aa2f7","brightMagenta":"#bb9af7","brightCyan":"#7dcfff","brightWhite":"#c0caf5"},"semantic":{"error":"#f7768e","warning":"#e0af68","success":"#9ece6a","info":"#7aa2f7","debug":"#bb9af7","ip":"#7dcfff","mac":"#7dcfff","command":"#9ece6a"}},
+{"id":"gruvbox","label":"Gruvbox Dark","description":"Gruvbox Dark","xterm":{"background":"#282828","foreground":"#ebdbb2","cursor":"#ebdbb2","cursorAccent":"#282828","selectionBackground":"#83a59855","black":"#282828","red":"#fb4934","green":"#b8bb26","yellow":"#fabd2f","blue":"#83a598","magenta":"#d3869b","cyan":"#8ec07c","white":"#ebdbb2","brightBlack":"#777777","brightRed":"#fb4934","brightGreen":"#b8bb26","brightYellow":"#fabd2f","brightBlue":"#83a598","brightMagenta":"#d3869b","brightCyan":"#8ec07c","brightWhite":"#ebdbb2"},"semantic":{"error":"#fb4934","warning":"#fabd2f","success":"#b8bb26","info":"#83a598","debug":"#d3869b","ip":"#8ec07c","mac":"#8ec07c","command":"#b8bb26"}},
+{"id":"monokai","label":"Monokai","description":"Monokai","xterm":{"background":"#272822","foreground":"#f8f8f2","cursor":"#f8f8f2","cursorAccent":"#272822","selectionBackground":"#66d9ef55","black":"#272822","red":"#f92672","green":"#a6e22e","yellow":"#e6db74","blue":"#66d9ef","magenta":"#ae81ff","cyan":"#a1efe4","white":"#f8f8f2","brightBlack":"#777777","brightRed":"#f92672","brightGreen":"#a6e22e","brightYellow":"#e6db74","brightBlue":"#66d9ef","brightMagenta":"#ae81ff","brightCyan":"#a1efe4","brightWhite":"#f8f8f2"},"semantic":{"error":"#f92672","warning":"#e6db74","success":"#a6e22e","info":"#66d9ef","debug":"#ae81ff","ip":"#a1efe4","mac":"#a1efe4","command":"#a6e22e"}},
+{"id":"catppuccin","label":"Catppuccin Mocha","description":"Catppuccin Mocha","xterm":{"background":"#1e1e2e","foreground":"#cdd6f4","cursor":"#cdd6f4","cursorAccent":"#1e1e2e","selectionBackground":"#89b4fa55","black":"#1e1e2e","red":"#f38ba8","green":"#a6e3a1","yellow":"#f9e2af","blue":"#89b4fa","magenta":"#cba6f7","cyan":"#94e2d5","white":"#cdd6f4","brightBlack":"#777777","brightRed":"#f38ba8","brightGreen":"#a6e3a1","brightYellow":"#f9e2af","brightBlue":"#89b4fa","brightMagenta":"#cba6f7","brightCyan":"#94e2d5","brightWhite":"#cdd6f4"},"semantic":{"error":"#f38ba8","warning":"#f9e2af","success":"#a6e3a1","info":"#89b4fa","debug":"#cba6f7","ip":"#94e2d5","mac":"#94e2d5","command":"#a6e3a1"}},
+{"id":"amber","label":"Amber CRT","description":"Amber CRT","xterm":{"background":"#16130e","foreground":"#ffbf69","cursor":"#ffbf69","cursorAccent":"#16130e","selectionBackground":"#8eb8de55","black":"#16130e","red":"#ff6655","green":"#b6cf76","yellow":"#ffd080","blue":"#8eb8de","magenta":"#d6a0cf","cyan":"#a4d5cc","white":"#ffbf69","brightBlack":"#777777","brightRed":"#ff6655","brightGreen":"#b6cf76","brightYellow":"#ffd080","brightBlue":"#8eb8de","brightMagenta":"#d6a0cf","brightCyan":"#a4d5cc","brightWhite":"#ffbf69"},"semantic":{"error":"#ff6655","warning":"#ffd080","success":"#b6cf76","info":"#8eb8de","debug":"#d6a0cf","ip":"#a4d5cc","mac":"#a4d5cc","command":"#b6cf76"}},
+{"id":"classic","label":"Classic Console","description":"Classic Console","xterm":{"background":"#101010","foreground":"#dddddd","cursor":"#dddddd","cursorAccent":"#101010","selectionBackground":"#5599ff55","black":"#101010","red":"#ff5555","green":"#55ff55","yellow":"#ffff55","blue":"#5599ff","magenta":"#ff55ff","cyan":"#55ffff","white":"#dddddd","brightBlack":"#777777","brightRed":"#ff5555","brightGreen":"#55ff55","brightYellow":"#ffff55","brightBlue":"#5599ff","brightMagenta":"#ff55ff","brightCyan":"#55ffff","brightWhite":"#dddddd"},"semantic":{"error":"#ff5555","warning":"#ffff55","success":"#55ff55","info":"#5599ff","debug":"#ff55ff","ip":"#55ffff","mac":"#55ffff","command":"#55ff55"}},
   {
     id: "termius-green",
-    label: "Termius Green",
+    label: "Emerald Green",
     description: "Termius-style dark with green phosphor text",
     xterm: {
       background: "#14171c",
