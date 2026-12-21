@@ -60,6 +60,17 @@ export type DistroType =
   | "netbsd"
   | "openwrt"
   | "esxi"
+  | "routeros"
+  | "keenetic"
+  | "cisco"
+  | "edgeos"
+  | "unifi"
+  | "pfsense"
+  | "opnsense"
+  | "synology"
+  | "qnap"
+  | "proxmox"
+  | "truenas"
   | "generic";
 
 interface DistroMeta {
@@ -77,6 +88,17 @@ const DISTRO_MAP: Record<DistroType, DistroMeta> = {
   netbsd: { type: "netbsd", label: "NetBSD", bgColor: "#d46b20", icon: { path: "M4 2H6V23H4ZM7 3 22 7 7 13Z" } },
   openwrt: { type: "openwrt", label: "OpenWrt", bgColor: "#1685a9", icon: { path: "M2 15H22V21H2ZM5 17H7V19H5ZM9 17H11V19H9ZM12 3 22 12H18L12 7 6 12H2Z" } },
   esxi: { type: "esxi", label: "VMware ESXi", bgColor: "#58758a", icon: { path: "M2 3H14V15H2ZM10 9H22V21H10ZM12 11V19H20V11Z" } },
+  routeros: { type: "routeros", label: "MikroTik RouterOS", bgColor: "#b83e46", icon: { path: "M2 14H22V21H2ZM4 16V19H7V16ZM9 16V19H12V16ZM11 3H13V12H11ZM5 7H7V12H5ZM17 7H19V12H17Z" } },
+  keenetic: { type: "keenetic", label: "KeeneticOS", bgColor: "#3698ad", icon: { path: "M2 14H22V21H2ZM4 16V19H7V16ZM9 16V19H12V16ZM11 3H13V12H11ZM5 7H7V12H5ZM17 7H19V12H17Z" } },
+  cisco: { type: "cisco", label: "Cisco IOS / IOS XE", bgColor: "#1688ae", icon: { path: "M2 14H22V21H2ZM4 16V19H7V16ZM9 16V19H12V16ZM11 3H13V12H11ZM5 7H7V12H5ZM17 7H19V12H17Z" } },
+  edgeos: { type: "edgeos", label: "Ubiquiti EdgeOS", bgColor: "#367bc2", icon: { path: "M2 14H22V21H2ZM4 16V19H7V16ZM9 16V19H12V16ZM11 3H13V12H11ZM5 7H7V12H5ZM17 7H19V12H17Z" } },
+  unifi: { type: "unifi", label: "UniFi OS", bgColor: "#176bd1", icon: { path: "M2 14H22V21H2ZM4 16V19H7V16ZM9 16V19H12V16ZM11 3H13V12H11ZM5 7H7V12H5ZM17 7H19V12H17Z" } },
+  pfsense: { type: "pfsense", label: "pfSense", bgColor: "#485b70", icon: { path: "M2 14H22V21H2ZM4 16V19H7V16ZM9 16V19H12V16ZM11 3H13V12H11ZM5 7H7V12H5ZM17 7H19V12H17Z" } },
+  opnsense: { type: "opnsense", label: "OPNsense", bgColor: "#e45c28", icon: { path: "M2 14H22V21H2ZM4 16V19H7V16ZM9 16V19H12V16ZM11 3H13V12H11ZM5 7H7V12H5ZM17 7H19V12H17Z" } },
+  synology: { type: "synology", label: "Synology DSM", bgColor: "#555d68", icon: { path: "M3 2H21V10H3ZM3 12H21V22H3ZM5 4V8H8V4ZM5 14V20H8V14Z" } },
+  qnap: { type: "qnap", label: "QNAP QTS", bgColor: "#2861a2", icon: { path: "M3 2H21V10H3ZM3 12H21V22H3ZM5 4V8H8V4ZM5 14V20H8V14Z" } },
+  proxmox: { type: "proxmox", label: "Proxmox VE", bgColor: "#e57820", icon: { path: "M3 2H21V10H3ZM3 12H21V22H3ZM5 4V8H8V4ZM5 14V20H8V14Z" } },
+  truenas: { type: "truenas", label: "TrueNAS", bgColor: "#2089b5", icon: { path: "M3 2H21V10H3ZM3 12H21V22H3ZM5 4V8H8V4ZM5 14V20H8V14Z" } },
   ubuntu: {
     type: "ubuntu",
     label: siUbuntu.title,
@@ -232,6 +254,17 @@ export const DISTRO_OPTIONS: { id: string; label: string }[] = [
   { id: "netbsd", label: "NetBSD" },
   { id: "openwrt", label: "OpenWrt" },
   { id: "esxi", label: "VMware ESXi" },
+  { id: "routeros", label: "MikroTik RouterOS" },
+  { id: "keenetic", label: "KeeneticOS" },
+  { id: "cisco", label: "Cisco IOS / IOS XE" },
+  { id: "edgeos", label: "Ubiquiti EdgeOS" },
+  { id: "unifi", label: "UniFi OS" },
+  { id: "pfsense", label: "pfSense" },
+  { id: "opnsense", label: "OPNsense" },
+  { id: "synology", label: "Synology DSM" },
+  { id: "qnap", label: "QNAP QTS" },
+  { id: "proxmox", label: "Proxmox VE" },
+  { id: "truenas", label: "TrueNAS" },
   { id: "ubuntu", label: siUbuntu.title },
   { id: "debian", label: siDebian.title },
   { id: "alpine", label: siAlpinelinux.title },
@@ -271,6 +304,17 @@ function heuristicDistro(host: Host): DistroType {
     .toLowerCase();
 
   if (/\b(windows|win10|win11|winserver)\b/.test(combined)) return "windows";
+  if (combined.includes("routeros" ) || combined.includes("mikrotik")) return "routeros";
+  if (combined.includes("keenetic")) return "keenetic";
+  if (combined.includes("cisco")) return "cisco";
+  if (combined.includes("edgeos")) return "edgeos";
+  if (combined.includes("unifi")) return "unifi";
+  if (combined.includes("pfsense")) return "pfsense";
+  if (combined.includes("opnsense")) return "opnsense";
+  if (combined.includes("synology")) return "synology";
+  if (combined.includes("qnap")) return "qnap";
+  if (combined.includes("proxmox")) return "proxmox";
+  if (combined.includes("truenas")) return "truenas";
   if (combined.includes("ubuntu")) return "ubuntu";
   if (combined.includes("kali")) return "kali";
   if (combined.includes("mint")) return "mint";
