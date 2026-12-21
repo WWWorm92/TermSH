@@ -39,6 +39,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             commands::vault_status,
             commands::vault_setup,
+            commands::vault_auto_setup,
             commands::vault_unlock,
             commands::vault_lock,
             commands::vault_keyring_save,
