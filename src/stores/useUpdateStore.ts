@@ -1,6 +1,9 @@
 import { create } from "zustand";
 import { getVersion } from "@tauri-apps/api/app";
 
+const isAndroid = typeof navigator !== "undefined" && /Android/i.test(navigator.userAgent);
+const releaseBase = "https://github.com/WWWorm92/TermSH/releases";
+
 interface UpdateState {
   currentVersion: string;
   latestVersion: string | null;
@@ -71,6 +74,27 @@ export const useUpdateStore = create<UpdateState>((set, get) => ({
       let targetUrl = "https://github.com/WWWorm92/TermSH/releases";
       let notes: string | null = null;
 
+      // Android has its own signed APK channel, never desktop tags/installers.
+      if (isAndroid) {
+        const response = await fetch("https://api.github.com/repos/WWWorm92/TermSH/releases?per_page=100", {
+          headers: { Accept: "application/vnd.github+json" },
+          signal: AbortSignal.timeout(15000),
+        });
+        if (!response.ok) throw new Error("Android update check failed: HTTP " + response.status);
+        const releases: Array<{ tag_name: string; draft: boolean; body?: string; assets?: Array<{ name: string; browser_download_url: string }> }> = await response.json();
+        let best: { version: string; url: string; notes: string | null } | null = null;
+        for (const release of releases) {
+          const match = /^android-v(\d+\.\d+\.\d+)$/.exec(release.tag_name);
+          if (!match || release.draft) continue;
+          const expected = releaseBase + "/download/" + release.tag_name + "/TermSH-Android-arm64.apk";
+          if (!release.assets?.some(asset => asset.name === "TermSH-Android-arm64.apk" && asset.browser_download_url === expected)) continue;
+          if (!best || isNewerVersion(match[1], best.version)) best = { version: match[1], url: expected, notes: release.body || null };
+        }
+        const hasUpdate = best !== null && isNewerVersion(best.version, currentVersion);
+        set({ latestVersion: best?.version ?? null, hasUpdate, releaseUrl: best?.url ?? releaseBase, releaseNotes: best?.notes ?? null, isChecking: false, lastChecked: now, error: best ? null : "No signed Android releases are available yet." });
+        return hasUpdate;
+      }
+
       // 1. Try GitHub Releases API first
       try {
         const releaseRes = await fetch(
@@ -133,6 +157,7 @@ export const useUpdateStore = create<UpdateState>((set, get) => ({
         isChecking: false,
         lastChecked: now,
         error: "Failed to connect to update server.",
+        ...(isAndroid ? { hasUpdate: false } : {}),
       });
       return false;
     }
