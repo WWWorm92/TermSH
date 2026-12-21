@@ -1453,6 +1453,31 @@ pub fn parse_os_release(output: &str) -> Option<String> {
 /// Open a fresh exec channel (not reusing the interactive PTY) and run
 /// `cat /etc/os-release`.  Returns the detected distro slug, or `None`
 /// on any failure — this never propagates errors to the caller.
+fn parse_os_probe(command: &str, output: &str) -> Option<String> {
+    let value = output.trim().to_ascii_lowercase();
+    let slug = match command {
+        "cat /etc/os-release" => {
+            if value.lines().any(|l| l.trim() == "id=openwrt" || l.trim() == "id=\"openwrt\"") {
+                return Some("openwrt".into());
+            }
+            return parse_os_release(output);
+        }
+        "uname -s" => match value.as_str() {
+            "darwin" => "macos",
+            "freebsd" => "freebsd",
+            "openbsd" => "openbsd",
+            "netbsd" => "netbsd",
+            "linux" => "linux",
+            "vmkernel" => "esxi",
+            _ if value.starts_with("mingw") || value.starts_with("msys") || value.starts_with("cygwin") => "windows",
+            _ => return None,
+        },
+        "cmd.exe /c ver" if value.contains("microsoft windows") => "windows",
+        _ => return None,
+    };
+    Some(slug.into())
+}
+
 pub async fn detect_os_via_exec(
     app: &AppHandle,
     db: Arc<Database>,
@@ -1481,33 +1506,31 @@ pub async fn detect_os_via_exec(
             return Ok(None);
         }
 
-        let channel = handle
-            .channel_open_session()
-            .await
-            .map_err(|e| e.to_string())?;
-        channel
-            .exec(true, "cat /etc/os-release")
-            .await
-            .map_err(|e| e.to_string())?;
-
-        let mut output = String::new();
-        let mut ch = channel;
-        loop {
-            match ch.wait().await {
-                Some(russh::ChannelMsg::Data { ref data }) => {
-                    output.push_str(&String::from_utf8_lossy(data));
-                    if output.len() > 8192 {
-                        break;
+        let mut detected = None;
+        for command in ["cat /etc/os-release", "uname -s", "cmd.exe /c ver"] {
+            let probe = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+                let mut ch = handle.channel_open_session().await.map_err(|e| e.to_string())?;
+                ch.exec(true, command).await.map_err(|e| e.to_string())?;
+                let mut output = String::new();
+                while let Some(msg) = ch.wait().await {
+                    match msg {
+                        russh::ChannelMsg::Data { ref data } => {
+                            output.push_str(&String::from_utf8_lossy(data));
+                            if output.len() > 8192 { break; }
+                        }
+                        russh::ChannelMsg::Eof | russh::ChannelMsg::Close => break,
+                        _ => {}
                     }
                 }
-                Some(russh::ChannelMsg::Eof)
-                | Some(russh::ChannelMsg::Close)
-                | None => break,
-                _ => {}
+                Ok::<String, String>(output)
+            }).await;
+            if let Ok(Ok(output)) = probe {
+                detected = parse_os_probe(command, &output);
+                if detected.is_some() { break; }
             }
         }
         let _ = handle.disconnect(Disconnect::ByApplication, "", "en").await;
-        Ok(parse_os_release(&output))
+        Ok(detected)
     }
     .await;
 
@@ -1524,6 +1547,16 @@ pub async fn detect_os_via_exec(
 #[cfg(test)]
 mod tests {
     use tokio::io::{AsyncRead, AsyncWrite};
+
+    #[test]
+    fn os_probe_platforms() {
+        use super::parse_os_probe as p;
+        assert_eq!(p("cmd.exe /c ver", "\r\nMicrosoft Windows [Version 10.0.20348.1]\r\n").as_deref(), Some("windows"));
+        assert_eq!(p("uname -s", "Darwin\n").as_deref(), Some("macos"));
+        assert_eq!(p("uname -s", "FreeBSD\n").as_deref(), Some("freebsd"));
+        assert_eq!(p("cat /etc/os-release", "ID=openwrt\n").as_deref(), Some("openwrt"));
+        assert_eq!(p("cmd.exe /c ver", "command not found"), None);
+    }
 
     #[test]
     fn local_network_hint_only_for_macos_ehostunreach() {
