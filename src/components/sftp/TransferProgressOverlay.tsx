@@ -14,6 +14,7 @@ export function TransferProgressOverlay() {
   const progress = useSftpStore((s) => s.transferProgress);
   const message = useSftpStore((s) => s.transferMessage);
   const cancelTransfer = useSftpStore((s) => s.cancelTransfer);
+  const cancelling = useSftpStore((s) => s.cancelRequested);
 
   if (!transferring) return null;
 
@@ -28,12 +29,13 @@ export function TransferProgressOverlay() {
       <div className="flex items-center gap-2">
         <Loader2 size={14} className="shrink-0 animate-spin text-[var(--accent)]" />
         <span className="text-xs font-semibold text-[var(--text-primary)]">
-          {scanning ? t("sftp.overlay.preparing") : t("sftp.overlay.progress", { percent })}
+          {cancelling ? t("sftp.overlay.cancelling", { defaultValue: "Cancelling…" }) : scanning ? t("sftp.overlay.preparing") : t("sftp.overlay.progress", { percent })}
         </span>
         <button
           onClick={cancelTransfer}
+          disabled={cancelling}
           title={t("sftp.cancelTransfer")}
-          className="ml-auto flex shrink-0 items-center gap-1 rounded bg-[var(--border)] px-1.5 py-0.5 text-[10px] text-[var(--text-muted)] hover:text-white cursor-pointer"
+          className="ml-auto flex shrink-0 items-center gap-1 rounded bg-[var(--border)] px-1.5 py-0.5 text-[10px] text-[var(--text-muted)] hover:text-white cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
         >
           <X size={10} /> {t("sftp.overlay.cancel")}
         </button>
@@ -63,7 +65,7 @@ export function TransferProgressOverlay() {
       </div>
 
       <div className="mt-1 truncate text-[10px] text-[var(--text-muted)]" title={message ?? ""}>
-        {progress?.currentFile?.name ?? message}
+        {cancelling ? message : progress?.currentFile?.name ?? message}
       </div>
     </div>
   );
