@@ -24,6 +24,7 @@ import { api, type Host } from "../../lib/api";
 import { useSessionStore, ADHOC_HOST_PREFIX } from "../../stores/useSessionStore";
 import { useHostStore } from "../../stores/useHostStore";
 import { useSettingsStore } from "../../stores/useSettingsStore";
+import { useVaultStore } from "../../stores/useVaultStore";
 import { useTerminalThemeStore } from "../../stores/useTerminalThemeStore";
 import {
   applyTerminalAppearance,
@@ -72,6 +73,9 @@ interface TerminalSessionEntry {
   searchAddon: SearchAddon;
   element: HTMLDivElement;
   hasConnected: boolean;
+  reconnectTimer?: ReturnType<typeof setTimeout>;
+  reconnectAttempts?: number;
+  connectingNow?: boolean;
   unlistenFns: Array<() => void>;
   dataDisposable: { dispose: () => void };
   /** Listener for OSC 0/2 title changes, surfaced on the tab (see setSessionTitle). */
@@ -639,6 +643,8 @@ function bindTerminalShortcuts(
 export function disposeTerminalSession(sessionId: string) {
   const entry = terminalPool.get(sessionId);
   if (!entry) return;
+  if (entry.reconnectTimer) clearTimeout(entry.reconnectTimer);
+  terminalPool.delete(sessionId);
 
   try {
     entry.highlighter?.detach();
@@ -863,6 +869,11 @@ export function XtermView({ sessionId, hostId, visible, isFocused = true }: Xter
       };
 
       const poolEntry = terminalPool.get(sessionId);
+      if (!poolEntry || poolEntry.connectingNow) return;
+      if (poolEntry.reconnectTimer) clearTimeout(poolEntry.reconnectTimer);
+      poolEntry.reconnectTimer = undefined;
+      poolEntry.connectingNow = true;
+      useSessionStore.setState(state => ({ tabs: state.tabs.map(t => t.id === sessionId ? { ...t, connected: false, connecting: true, error: undefined } : t) }));
       if (poolEntry) {
         poolEntry.connectionLogs = [initialLog];
         poolEntry.connectionStep = 1;
@@ -881,10 +892,11 @@ export function XtermView({ sessionId, hostId, visible, isFocused = true }: Xter
       connect
         .then(() => {
           const entry = terminalPool.get(sessionId);
-          if (entry) {
-            entry.hasConnected = true;
-            entry.connectionError = null;
-          }
+          if (!entry || entry !== poolEntry) return;
+          entry.connectingNow = false;
+          entry.reconnectAttempts = 0;
+          entry.hasConnected = true;
+          entry.connectionError = null;
           setIsConnected(true);
           setConnected(sessionId, true);
           setConnectionError(null);
@@ -892,14 +904,14 @@ export function XtermView({ sessionId, hostId, visible, isFocused = true }: Xter
         .catch((e) => {
           const errStr = String(e);
           const entry = terminalPool.get(sessionId);
-          if (entry) {
-            entry.hasConnected = false;
-            entry.connectionError = errStr;
-          }
+          if (!entry || entry !== poolEntry) return;
+          entry.connectingNow = false;
+          entry.hasConnected = false;
+          entry.connectionError = errStr;
           setIsConnected(false);
           setConnectionError(errStr);
           setError(sessionId, errStr);
-          termRef.current?.write(`\r\n\x1b[31mFailed to connect: ${errStr}\x1b[0m\r\n`);
+          poolEntry.term.write(`\r\n\x1b[31mFailed to connect: ${errStr}\x1b[0m\r\n`);
         });
     },
     [hostId, sessionId, host, adhoc, setConnected, setError, isLocal]
@@ -1043,8 +1055,9 @@ export function XtermView({ sessionId, hostId, visible, isFocused = true }: Xter
 
         const storeTabs = useSessionStore.getState().tabs;
         for (const tid of targetSessionIds) {
-          trackInput(tid, data);
           const targetTab = storeTabs.find((t) => t.id === tid);
+          if (!targetTab?.connected) continue;
+          trackInput(tid, data);
           const writeFn = (targetTab?.isLocal || tid.startsWith("local-"))
             ? api.writeLocalPty
             : api.writeSsh;
@@ -1078,9 +1091,30 @@ export function XtermView({ sessionId, hostId, visible, isFocused = true }: Xter
           term.write(bytes);
         }).then((unlisten) => unlistenFns.push(unlisten));
 
-        listen<string>(`ssh-closed-${sessionId}`, () => {
-          // When connection is closed (e.g. exit or Ctrl+D), immediately close the session/tab
-          closeSession(sessionId);
+        listen<{ session_id: string; lost: boolean }>(`ssh-closed-${sessionId}`, (event) => {
+          const entry = terminalPool.get(sessionId);
+          if (!entry) return;
+          if (!event.payload.lost) {
+            void closeSession(sessionId);
+            return;
+          }
+          entry.hasConnected = false;
+          entry.connectingNow = false;
+          entry.connectionError = "SSH connection lost";
+          setIsConnected(false);
+          setConnected(sessionId, false);
+          setConnectionError(entry.connectionError);
+          setError(sessionId, entry.connectionError);
+          resetInputTracker(sessionId);
+          term.write("\r\n\x1b[33mSSH connection lost. Reconnecting...\x1b[0m\r\n");
+          if (adhoc || !useVaultStore.getState().isUnlocked) return;
+          entry.reconnectAttempts = (entry.reconnectAttempts ?? 0) + 1;
+          if (entry.reconnectAttempts > 5) return;
+          const delay = Math.min(30000, 2000 * 2 ** (entry.reconnectAttempts - 1));
+          entry.reconnectTimer = setTimeout(() => {
+            if (terminalPool.get(sessionId) !== entry || !useVaultStore.getState().isUnlocked) return;
+            startConnection(entry.lastSize.cols || 80, entry.lastSize.rows || 24);
+          }, delay);
         }).then((unlisten) => unlistenFns.push(unlisten));
 
         listen<SshProgressEvent>(`ssh-progress-${sessionId}`, (event) => {
@@ -1267,6 +1301,8 @@ export function XtermView({ sessionId, hostId, visible, isFocused = true }: Xter
   }, [sessionId]);
 
   const handleRetry = () => {
+    const entry = terminalPool.get(sessionId);
+    if (entry) entry.reconnectAttempts = 0;
     const cols = lastSizeRef.current.cols || 80;
     const rows = lastSizeRef.current.rows || 24;
     startConnection(cols, rows);
