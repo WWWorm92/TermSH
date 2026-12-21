@@ -1,4 +1,5 @@
 pub mod ai;
+mod android_bridge;
 pub mod biometric;
 pub mod commands;
 pub mod db;
@@ -83,12 +84,17 @@ pub fn run() {
         app.manage(make_state(Database::open_path(path)?));
         Ok(())
     });
+    #[cfg(target_os = "android")]
+    let builder = builder.plugin(android_bridge::init());
     builder
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_clipboard_manager::init())
         .invoke_handler(tauri::generate_handler![
             install_signed_update,
+            android_bridge::android_install_update,
+            android_bridge::android_import_sftp_file,
+            android_bridge::android_export_sftp_file,
             commands::vault_status,
             commands::vault_setup,
             commands::vault_auto_setup,
