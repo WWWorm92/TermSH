@@ -42,6 +42,9 @@ interface FilePaneProps {
   onOpenFile?: (entry: FileEntry) => void;
   disabled?: boolean;
   onTransfer?: (entries: FileEntry[]) => void;
+  paneId?: "left" | "right";
+  transferDisabled?: boolean;
+  onDropEntries?: (source: "left" | "right", paths: string[], targetDir?: string) => void;
 }
 
 type SortKey = "name" | "size" | "modified" | "kind";
@@ -112,8 +115,13 @@ export const FilePane = memo(function FilePane({
   onOpenFile,
   disabled = false,
   onTransfer,
+  paneId,
+  transferDisabled = false,
+  onDropEntries,
 }: FilePaneProps) {
   const { t } = useTranslation();
+  const [dragOver, setDragOver] = useState(false);
+  const [dropFolder, setDropFolder] = useState<string | null>(null);
   const [newFolderName, setNewFolderName] = useState("");
   const [isCreatingFolder, setIsCreatingFolder] = useState(false);
   const [contextMenu, setContextMenu] = useState<{
@@ -375,14 +383,45 @@ export const FilePane = memo(function FilePane({
   );
   const visibleRows = sortedEntries.slice(startIdx, endIdx);
 
+  const dragType = "application/x-termsh-files";
+  const canDrop = (e: React.DragEvent) => !disabled && !loading && !transferDisabled && Boolean(onDropEntries) && Array.from(e.dataTransfer.types).includes(dragType);
+  const handleDrop = (e: React.DragEvent) => {
+    setDragOver(false); setDropFolder(null);
+    if (!canDrop(e)) return;
+    e.preventDefault(); e.stopPropagation();
+    try {
+      const payload = JSON.parse(e.dataTransfer.getData(dragType));
+      if ((payload.source === "left" || payload.source === "right") && payload.source !== paneId && Array.isArray(payload.paths)) {
+        const folder = (e.target as HTMLElement).closest<HTMLElement>("[data-drop-folder]")?.dataset.dropFolder;
+        onDropEntries?.(payload.source, payload.paths.filter((p: unknown) => typeof p === "string"), folder);
+      }
+    } catch { /* malformed or external payload */ }
+  };
+  const startDrag = useCallback((e: React.DragEvent, entry: FileEntry) => {
+    if (!paneId || disabled || transferDisabled || loading) { e.preventDefault(); return; }
+    const items = selectedFiles.some(f => f.path === entry.path) ? selectedFiles : [entry];
+    e.dataTransfer.effectAllowed = "copy";
+    e.dataTransfer.setData("application/x-termsh-files", JSON.stringify({source: paneId, paths: items.map(f => f.path)}));
+    e.dataTransfer.setData("application/x-termsh-source-" + paneId, "1");
+  }, [paneId, disabled, transferDisabled, loading, selectedFiles]);
+
   return (
     <div
       ref={paneRef}
       tabIndex={-1}
       onKeyDown={handlePaneKeyDown}
       onContextMenu={handlePaneContextMenu}
-      className="flex h-full min-w-0 flex-1 flex-col overflow-hidden rounded-lg border border-[var(--border)] bg-[var(--sidebar)] outline-none"
+      onDragOver={e => {
+        if (!canDrop(e) || Array.from(e.dataTransfer.types).includes("application/x-termsh-source-" + paneId)) return;
+        e.preventDefault(); e.dataTransfer.dropEffect = "copy";
+        setDragOver(true);
+        setDropFolder((e.target as HTMLElement).closest<HTMLElement>("[data-drop-folder]")?.dataset.dropFolder ?? null);
+      }}
+      onDragLeave={e => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) { setDragOver(false); setDropFolder(null); } }}
+      onDrop={handleDrop}
+      className={`relative flex h-full min-w-0 flex-1 flex-col overflow-hidden rounded-lg border bg-[var(--sidebar)] outline-none ${dragOver ? "border-[var(--primary)] ring-2 ring-inset ring-[var(--primary)]" : "border-[var(--border)]"}`}
     >
+      {dragOver && <div className="pointer-events-none absolute bottom-3 left-1/2 z-20 -translate-x-1/2 rounded-lg bg-[var(--primary)] px-3 py-1.5 text-xs font-semibold text-black shadow-lg">{t("sftp.dropToCopy", { defaultValue: "Drop to copy" })}</div>}
       {/* Pane Header */}
       <div className="flex items-center justify-between gap-2 border-b border-[var(--border)] bg-[var(--card)] px-3 py-2 min-h-[44px]">
         <div className="flex min-w-0 flex-1 items-center gap-2">
@@ -612,6 +651,9 @@ export const FilePane = memo(function FilePane({
                     onOpenFile={onOpenFile}
                     onDelete={handleRowDeleteClick}
                     onContextMenu={handleEntryContextMenu}
+                    onDragStart={startDrag}
+                    draggable={!disabled && !transferDisabled && !loading}
+                    dropHighlighted={dragOver && dropFolder === entry.path}
                   />
                 ))}
               </div>
@@ -785,6 +827,9 @@ interface FileRowProps {
   onOpenFile?: (entry: FileEntry) => void;
   onDelete: (e: React.MouseEvent, entry: FileEntry) => void;
   onContextMenu?: (e: React.MouseEvent, entry: FileEntry) => void;
+  onDragStart?: (e: React.DragEvent, entry: FileEntry) => void;
+  draggable?: boolean;
+  dropHighlighted?: boolean;
 }
 
 // Rows are memoized on handler identity; keep the callbacks passed in stable
@@ -797,19 +842,25 @@ const FileRow = memo(function FileRow({
   onOpenFile,
   onDelete,
   onContextMenu,
+  onDragStart,
+  draggable,
+  dropHighlighted,
 }: FileRowProps) {
   const { t } = useTranslation();
   return (
     <div
       role="row"
       data-file-row=""
+      data-drop-folder={entry.is_dir ? entry.path : undefined}
+      draggable={draggable}
+      onDragStart={e => onDragStart?.(e, entry)}
       onClick={(e) =>
         onSelect(entry, { shift: e.shiftKey, mod: e.metaKey || e.ctrlKey })
       }
       onDoubleClick={() => onDoubleClick(entry)}
       onContextMenu={(e) => onContextMenu?.(e, entry)}
       className={`group ${GRID_COLS} h-[30px] cursor-pointer select-none border-b border-[var(--border)]/30 transition-colors ${
-        isSelected
+        dropHighlighted ? "bg-[var(--primary)]/30 ring-1 ring-inset ring-[var(--primary)]" : isSelected
           ? "bg-[var(--accent)]/20 text-[var(--text-primary)]"
           : "hover:bg-[var(--card)] text-[var(--text-primary)]"
       }`}
