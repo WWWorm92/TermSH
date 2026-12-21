@@ -2,6 +2,7 @@ import { create } from "zustand";
 import { listen } from "@tauri-apps/api/event";
 import { api, FileEntry, Host } from "../lib/api";
 import { parentPath } from "../lib/format";
+import { useVaultStore } from "./useVaultStore";
 
 export type SftpPane = "left" | "right";
 export type SftpSourceType = "local" | "remote";
@@ -97,7 +98,8 @@ const isSafeEntryName = (name: string) =>
 async function buildTransferPlan(
   source: PaneEndpoint,
   roots: FileEntry[],
-  targetDir: string
+  targetDir: string,
+  isCancelled: () => boolean
 ): Promise<TransferPlan> {
   const dirs: TransferItem[] = [];
   const files: TransferItem[] = [];
@@ -110,6 +112,7 @@ async function buildTransferPlan(
       : api.listLocal(path);
 
   const walkDir = async (entry: FileEntry, destDir: string, depth: number): Promise<void> => {
+    if (isCancelled()) throw new Error("Transfer cancelled.");
     if (depth > MAX_TRAVERSAL_DEPTH) {
       scanErrors.push(`${entry.path}: directory tree too deep (max ${MAX_TRAVERSAL_DEPTH})`);
       return;
@@ -128,6 +131,7 @@ async function buildTransferPlan(
       return;
     }
     for (const child of children) {
+      if (isCancelled()) throw new Error("Transfer cancelled.");
       if (!isSafeEntryName(child.name)) {
         scanErrors.push(`${entry.path}: skipped entry with unsafe name ${JSON.stringify(child.name)}`);
         continue;
@@ -146,6 +150,11 @@ async function buildTransferPlan(
   };
 
   for (const root of roots) {
+    if (isCancelled()) throw new Error("Transfer cancelled.");
+    if (!isSafeEntryName(root.name)) {
+      scanErrors.push(`${root.path}: unsafe file name`);
+      continue;
+    }
     if (root.is_dir) {
       await walkDir(root, targetDir, 0);
     } else {
@@ -194,18 +203,22 @@ async function ensureDir(
 async function resolveTransferConflicts(
   target: PaneEndpoint,
   plan: TransferPlan,
-  openQueue: (items: ConflictItem[]) => Promise<Record<string, ConflictDecision> | null>
+  openQueue: (items: ConflictItem[]) => Promise<Record<string, ConflictDecision> | null>,
+  isCancelled: () => boolean
 ): Promise<{ dirs: TransferItem[]; files: TransferItem[] } | null> {
   const dests = [...plan.dirs.map((d) => d.to), ...plan.files.map((f) => f.to)];
-  let stats: (FileEntry | null)[];
-  try {
-    stats =
-      target.isRemote
-        ? await api.sftpStatMany(target.sessionId!, dests)
-        : await api.localStatMany(dests);
-  } catch {
-    return { dirs: plan.dirs, files: plan.files };
+  const stats: (FileEntry | null)[] = [];
+  // Bound IPC payload sizes and allow cancellation during long preflight checks.
+  for (let offset = 0; offset < dests.length; offset += 128) {
+    if (isCancelled()) return null;
+    const batch = dests.slice(offset, offset + 128);
+    const result = target.isRemote
+      ? await api.sftpStatMany(target.sessionId!, batch)
+      : await api.localStatMany(batch);
+    if (result.length !== batch.length) throw new Error("Incomplete destination status response.");
+    stats.push(...result);
   }
+  if (isCancelled()) return null;
 
   const items: ConflictItem[] = [];
   plan.dirs.forEach((dir, i) => {
@@ -336,6 +349,7 @@ export interface SftpState {
   transferRightToLeft: (entries?: FileEntry[], targetDir?: string) => Promise<void>;
   uploadSelected: (entries?: FileEntry[]) => Promise<void>; // alias to transferLeftToRight
   downloadSelected: (entries?: FileEntry[]) => Promise<void>; // alias to transferRightToLeft
+  uploadDroppedPaths: (pane: SftpPane, paths: string[], targetDir?: string) => Promise<void>;
   cancelTransfer: () => void;
 
   resolveConflict: (action: ConflictAction) => void;
@@ -366,13 +380,14 @@ export const useSftpStore = create<SftpState>((set, get) => {
     fromPane: SftpPane,
     roots: FileEntry[],
     refreshTarget: () => Promise<void>,
-    targetDir?: string
+    targetDir?: string,
+    externalLocal = false
   ): Promise<void> => {
     const state = get();
     if (roots.length === 0 || state.transferring) return;
 
     const source: PaneEndpoint =
-      fromPane === "left"
+      externalLocal ? { isRemote: false, path: "" } : fromPane === "left"
         ? {
             isRemote: state.leftSourceType === "remote",
             sessionId: state.leftSessionId,
@@ -402,6 +417,7 @@ export const useSftpStore = create<SftpState>((set, get) => {
           };
 
     if (targetDir) target.path = targetDir;
+    if (externalLocal && !target.isRemote) return;
     if (source.isRemote && !source.sessionId) return;
     if (target.isRemote && !target.sessionId) return;
     // Avoid copying a directory into itself on the same saved server.
@@ -441,13 +457,14 @@ export const useSftpStore = create<SftpState>((set, get) => {
     });
 
     try {
-      const plan = await buildTransferPlan(source, roots, target.path);
+      const plan = await buildTransferPlan(source, roots, target.path, () => get().cancelRequested);
       const failed: string[] = [...plan.scanErrors];
 
       const effective = await resolveTransferConflicts(target, plan, (items) =>
         new Promise<Record<string, ConflictDecision> | null>((resolve) =>
           set({ pendingConflicts: { items, index: 0, decisions: {}, resolve } })
-        )
+        ),
+        () => get().cancelRequested
       );
       if (!effective) {
         set({ error: "Transfer cancelled." });
@@ -523,6 +540,7 @@ export const useSftpStore = create<SftpState>((set, get) => {
         }
       }
 
+      cancelled ||= get().cancelRequested;
       set({ transferProgress: baseProgress() });
       await refreshTarget();
 
@@ -538,7 +556,7 @@ export const useSftpStore = create<SftpState>((set, get) => {
         set({ error: `${failed.length} item(s) failed to transfer:\n${sample}${more}` });
       }
     } catch (e) {
-      set({ error: `Transfer failed: ${String(e)}` });
+      set({ error: get().cancelRequested ? "Transfer cancelled." : `Transfer failed: ${String(e)}` });
     } finally {
       set({
         transferring: false,
@@ -1033,6 +1051,33 @@ export const useSftpStore = create<SftpState>((set, get) => {
 
     downloadSelected: async (entries) => {
       return get().transferRightToLeft(entries);
+    },
+
+    uploadDroppedPaths: async (pane, paths, targetDir) => {
+      const initial = get();
+      const sessionId = pane === "right" ? initial.rightSessionId : initial.leftSessionId;
+      const path = pane === "right" ? initial.rightPath : initial.leftPath;
+      if (!sessionId || initial.transferring || initial.leftLoading || initial.rightLoading || !paths.length) return;
+      if (pane === "left" && initial.leftSourceType !== "remote") return;
+      try {
+        const unique = [...new Set(paths)];
+        const stats = await api.localStatMany(unique);
+        const current = get();
+        if (!useVaultStore.getState().isUnlocked || useVaultStore.getState().isAppLocked ||
+            current.transferring || current.leftLoading || current.rightLoading ||
+            sessionId !== (pane === "right" ? current.rightSessionId : current.leftSessionId) ||
+            path !== (pane === "right" ? current.rightPath : current.leftPath)) return;
+        if (stats.length !== unique.length || stats.some(entry => !entry || !isSafeEntryName(entry.name))) {
+          set({ error: "Some dropped files are missing, inaccessible, or have unsafe names." });
+          return;
+        }
+        const entries = stats.filter((entry): entry is FileEntry => entry !== null);
+        await runTransfer(pane === "right" ? "left" : "right", entries,
+          () => get().navigatePane(pane, pane === "right" ? get().rightPath : get().leftPath),
+          targetDir ?? path, true);
+      } catch (e) {
+        set({ error: `Unable to read dropped files: ${String(e)}` });
+      }
     },
 
     cancelTransfer: () => {
