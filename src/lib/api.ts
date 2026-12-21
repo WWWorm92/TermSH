@@ -406,21 +406,26 @@ export const api = {
     invoke<void>("sftp_delete", { sessionId, path, isDir }),
   renameSftp: (sessionId: string, oldPath: string, newPath: string) =>
     invoke<void>("sftp_rename", { sessionId, oldPath, newPath }),
-  uploadSftp: (sessionId: string, localPath: string, remotePath: string) =>
-    invoke<void>("sftp_upload", { sessionId, localPath, remotePath }),
-  downloadSftp: (sessionId: string, remotePath: string, localPath: string) =>
-    invoke<void>("sftp_download", { sessionId, remotePath, localPath }),
+  beginSftpTransfer: () => invoke<string>("sftp_begin_transfer"),
+  cancelSftpTransfer: (transferId: string) => invoke<void>("sftp_cancel_transfer", { transferId }),
+  endSftpTransfer: (transferId: string) => invoke<void>("sftp_end_transfer", { transferId }),
+  uploadSftp: (sessionId: string, localPath: string, remotePath: string, transferId?: string) =>
+    invoke<void>("sftp_upload", { sessionId, localPath, remotePath, transferId }),
+  downloadSftp: (sessionId: string, remotePath: string, localPath: string, transferId?: string) =>
+    invoke<void>("sftp_download", { sessionId, remotePath, localPath, transferId }),
   transferRemoteSftp: (
     srcSessionId: string,
     srcPath: string,
     dstSessionId: string,
-    dstPath: string
+    dstPath: string,
+    transferId?: string
   ) =>
     invoke<void>("sftp_transfer_remote", {
       srcSessionId,
       srcPath,
       dstSessionId,
       dstPath,
+      transferId,
     }),
   sftpStatMany: (sessionId: string, paths: string[]) =>
     invoke<(FileEntry | null)[]>("sftp_stat_many", { sessionId, paths }),
