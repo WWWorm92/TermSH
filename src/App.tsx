@@ -1,7 +1,7 @@
 import { useEffect, useState, useCallback, useRef, lazy, Suspense } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { LogicalSize } from "@tauri-apps/api/dpi";
-import { Server, Terminal, FolderOpen, KeyRound, Settings, Layers, Braces, Waypoints, X } from "lucide-react";
+import { Server, Terminal, FolderOpen, KeyRound, Settings, Layers, Braces, Waypoints, Menu, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { api } from "./lib/api";
 import { useVaultStore } from "./stores/useVaultStore";
@@ -68,30 +68,56 @@ function PageView({
 
 const isAndroid = typeof navigator !== "undefined" && /Android/i.test(navigator.userAgent);
 
-function AndroidNavigation({ active, navigate }: { active: ActiveTab; navigate: (tab: ActiveTab) => void }) {
-  const { t } = useTranslation();
+function AndroidNavigation({ active, navigate, close }: {
+  active: ActiveTab; navigate: (tab: ActiveTab) => void; close: () => void;
+}) {
+  const { t, i18n } = useTranslation();
+  const closeRef = useRef<HTMLButtonElement>(null);
+  const ru = i18n.language.startsWith("ru");
+  useEffect(() => {
+    closeRef.current?.focus();
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") { event.preventDefault(); close(); }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [close]);
   const items = [
     { id: "hosts", icon: Server }, { id: "terminal", icon: Terminal },
     { id: "sftp", icon: FolderOpen }, { id: "keychain", icon: KeyRound },
     { id: "snippets", icon: Braces }, { id: "tunnels", icon: Waypoints },
     { id: "workspaces", icon: Layers }, { id: "settings", icon: Settings },
   ] as const;
-  return <nav className="flex shrink-0 overflow-x-auto border-t border-[var(--border)] bg-[var(--surface-low)] px-1 pb-[env(safe-area-inset-bottom)]">
-    {items.map(({ id, icon: Icon }) => <button key={id} type="button" onClick={() => navigate(id)}
-      className={`flex min-w-[68px] flex-1 flex-col items-center justify-center gap-1 px-2 py-2 text-[10px] ${id === active ? "text-[var(--primary)]" : "text-[var(--text-muted)]"}`}
-      aria-current={id === active ? "page" : undefined}>
-      <Icon size={20} /> <span>{t(`nav.${id}`, { defaultValue: id })}</span>
-    </button>)}
-  </nav>;
+  return <div className="fixed inset-0 z-40 flex">
+    <button type="button" className="absolute inset-0 bg-black/55" aria-label={ru ? "Закрыть меню" : "Close menu"} onClick={close} tabIndex={-1} />
+    <aside id="android-navigation" role="dialog" aria-modal="true" aria-label={ru ? "Навигация" : "Navigation"}
+      className="relative flex h-full w-[min(82vw,304px)] flex-col border-r border-[var(--border)] bg-[var(--surface-low)] shadow-2xl pb-[env(safe-area-inset-bottom)] pt-[env(safe-area-inset-top)]">
+      <div className="flex min-h-14 shrink-0 items-center justify-between border-b border-[var(--border)] px-4">
+        <strong className="text-base text-[var(--primary)]">TermSH</strong>
+        <button ref={closeRef} type="button" onClick={close} aria-label={ru ? "Закрыть меню" : "Close menu"} className="flex h-11 w-11 items-center justify-center rounded-lg text-[var(--text-secondary)]"><X size={21} /></button>
+      </div>
+      <nav className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto p-3">
+        {items.map(({ id, icon: Icon }) => <button key={id} type="button" onClick={() => { navigate(id); close(); }}
+          className={`flex min-h-12 shrink-0 items-center gap-3 rounded-xl px-3 text-left text-sm font-medium ${id === active ? "bg-[var(--surface-high)] text-[var(--primary)]" : "text-[var(--text-secondary)] active:bg-[var(--surface-container)]"}`}
+          aria-current={id === active ? "page" : undefined}>
+          <Icon size={21} className="shrink-0" />
+          <span>{t(`nav.${id}`, { defaultValue: id === "terminal" ? (ru ? "Терминал" : "Terminal") : id })}</span>
+          {id === active && <span className="ml-auto h-2 w-2 shrink-0 rounded-full bg-[var(--primary)]" />}
+        </button>)}
+      </nav>
+    </aside>
+  </div>;
 }
 
-function AndroidHeader({ terminal }: { terminal: boolean }) {
+function AndroidHeader({ terminal, menuOpen, openMenu }: { terminal: boolean; menuOpen: boolean; openMenu: () => void }) {
+  const { i18n } = useTranslation();
   const tabs = useSessionStore(s => s.tabs);
   const active = useSessionStore(s => s.activeTabId);
   const choose = useSessionStore(s => s.setActiveTab);
   const close = useSessionStore(s => s.closeSession);
   return <header className="flex shrink-0 items-center gap-2 border-b border-[var(--border)] bg-[var(--surface-low)] px-3 py-2 pt-[max(8px,env(safe-area-inset-top))]">
-    <strong className="text-sm text-[var(--primary)]">TermSH</strong>
+    <button type="button" aria-label={i18n.language.startsWith("ru") ? "Открыть меню" : "Open menu"} aria-expanded={menuOpen} aria-controls={menuOpen ? "android-navigation" : undefined} onClick={openMenu} className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-[var(--text-secondary)] active:bg-[var(--surface-container)]"><Menu size={23} /></button>
+    <strong className="shrink-0 text-sm text-[var(--primary)]">TermSH</strong>
     {terminal && tabs.length > 0 && <>
       <select aria-label="SSH session" value={active ?? ""} onChange={event => choose(event.target.value)}
         className="min-w-0 flex-1 rounded-md bg-[var(--surface-container)] px-2 py-2 text-xs">
@@ -111,13 +137,15 @@ function AndroidTerminalKeys() {
     if (!tab?.connected || tab.isLocal) return;
     void api.writeSsh(tab.id, Array.from(new TextEncoder().encode(data))).catch(console.error);
   };
-  return <div className="flex shrink-0 gap-1 overflow-x-auto border-t border-[var(--border)] bg-[var(--surface-low)] p-1.5">
+  return <div className="flex shrink-0 gap-1 overflow-x-auto border-t border-[var(--border)] bg-[var(--surface-low)] p-1.5 pb-[max(6px,env(safe-area-inset-bottom))]">
     {keys.map(([label, code]) => <button key={label} type="button" onPointerDown={event => event.preventDefault()} onClick={() => send(code)}
       className="min-h-9 shrink-0 rounded bg-[var(--surface-container)] px-3 font-mono text-xs">{label}</button>)}
   </div>;
 }
 
 function App() {
+  const [androidMenuOpen, setAndroidMenuOpen] = useState(false);
+  const closeAndroidMenu = useCallback(() => setAndroidMenuOpen(false), []);
   const [activeNav, setActiveNav] = useState<ActiveTab>("hosts");
   const [visitedTabs, setVisitedTabs] = useState<Set<ActiveTab>>(() => new Set(["hosts"]));
 
@@ -205,6 +233,9 @@ function App() {
   }, []);
 
   const showTerminal = activeNav === "terminal";
+  useEffect(() => {
+    if (isAppLocked || !isUnlocked) closeAndroidMenu();
+  }, [isAppLocked, isUnlocked, closeAndroidMenu]);
 
   return (
     <div className="flex h-dvh w-screen flex-col overflow-hidden bg-[var(--canvas)] text-[var(--text-primary)]">
@@ -212,7 +243,7 @@ function App() {
       {!isAndroid && <ResizeHandles />}
 
       {/* Top Unified Frameless Window Bar (Termius-style: Menu + Tabs + Window Controls) */}
-      {isAndroid ? <AndroidHeader terminal={showTerminal} /> : <Header
+      {isAndroid ? <AndroidHeader terminal={showTerminal} menuOpen={androidMenuOpen} openMenu={() => setAndroidMenuOpen(true)} /> : <Header
         activeNav={activeNav}
         onGoHome={openHosts}
         onSelectTab={openTerminal}
@@ -293,7 +324,7 @@ function App() {
       </div>
 
       {isAndroid && showTerminal && <AndroidTerminalKeys />}
-      {isAndroid && <AndroidNavigation active={activeNav} navigate={handleNavChange} />}
+      {isAndroid && androidMenuOpen && isUnlocked && !isAppLocked && <AndroidNavigation active={activeNav} navigate={handleNavChange} close={closeAndroidMenu} />}
 
       {/* Full App Lock Screen (Header padlock): opaque overlay above everything,
           sessions/terminals keep running underneath */}
