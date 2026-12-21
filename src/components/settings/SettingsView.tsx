@@ -453,7 +453,7 @@ function KnownHostsTab() {
   function handleReset(address: string, port: number) {
     useConfirmStore.getState().confirm({
       title: "Reset Trusted Host Key",
-      message: `Reset trusted host key for ${address}:${port}? Termimus will accept the server's new key on your next connection (Trust On First Use).`,
+      message: `Reset trusted host key for ${address}:${port}? TermSH will accept the server's new key on your next connection (Trust On First Use).`,
       confirmLabel: "Reset Key",
       isDanger: false,
       onConfirm: async () => {
