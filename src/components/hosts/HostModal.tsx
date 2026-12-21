@@ -1,3 +1,5 @@
+import { TERMINAL_THEMES, getTerminalTheme } from "../../lib/terminalThemes";
+import { useTerminalThemeStore } from "../../stores/useTerminalThemeStore";
 import { useState, useEffect, useMemo } from "react";
 import {
   X,
@@ -24,7 +26,10 @@ interface HostModalProps {
 }
 
 export function HostModal({ onOpenKeychain }: HostModalProps = {}) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const ru = i18n.language.startsWith('ru');
+  const [terminalTheme, setTerminalTheme] = useState('');
+  const globalTheme = useTerminalThemeStore(s => s.themeId);
   const { isHostModalOpen, editingHost, templateHost, defaultFolderId, closeHostModal, saveHost, folders, hosts } =
     useHostStore();
   const { items: keychainItems } = useKeychainStore();
@@ -74,6 +79,7 @@ export function HostModal({ onOpenKeychain }: HostModalProps = {}) {
 
   useEffect(() => {
     setShowPassword(false);
+    setTerminalTheme(useTerminalThemeStore.getState().hostThemes[(editingHost ?? templateHost)?.id ?? ''] || '');
     if (editingHost) {
       // ── EDIT mode ──────────────────────────────────────────────────────────
       setLabel(editingHost.label);
@@ -270,7 +276,8 @@ export function HostModal({ onOpenKeychain }: HostModalProps = {}) {
         jump_host_id: jumpHostId || null,
       };
 
-      await saveHost(input, editingHost?.id);
+      const saved = await saveHost(input, editingHost?.id);
+      useTerminalThemeStore.getState().setHostTheme(saved.id, terminalTheme);
       closeHostModal();
     } catch (err) {
       setError(String(err));
@@ -312,6 +319,13 @@ export function HostModal({ onOpenKeychain }: HostModalProps = {}) {
         )}
 
         <form onSubmit={handleSubmit} className="space-y-5 text-xs">
+          <div className="rounded-lg border border-[var(--border)] p-3 space-y-2">
+            <label className="block font-medium">{ru ? "Тема терминала" : "Terminal theme"}</label>
+            <CustomSelect value={terminalTheme} onChange={setTerminalTheme} options={[{value:"",label:ru?"Общая тема":"Use global theme"},...TERMINAL_THEMES.map(th=>({value:th.id,label:th.label}))]} />
+            <div className="rounded-md p-3 font-mono" style={{background:getTerminalTheme(terminalTheme || globalTheme).xterm.background,color:getTerminalTheme(terminalTheme || globalTheme).xterm.foreground}}>
+              <span style={{color:getTerminalTheme(terminalTheme || globalTheme).xterm.green}}>user@server</span>:~$ ls -la
+            </div>
+          </div>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6 items-start">
             {/* LEFT COLUMN: GENERAL & CONNECTION */}
             <div className="space-y-4">
