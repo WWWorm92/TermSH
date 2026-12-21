@@ -409,7 +409,7 @@ pub fn host_save(state: State<AppState>, input: HostInput, host_id: Option<Strin
 
     if credential_id.is_none() {
         if let Some(secret) = input.secret {
-            if !secret.trim().is_empty() {
+            if !secret.is_empty() {
                 if !state.vault.is_unlocked() {
                     return Err("Vault must be unlocked to save credentials".to_string());
                 }
