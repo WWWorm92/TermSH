@@ -68,6 +68,7 @@ export interface TransferProgress {
 
 interface TransferProgressEvent {
   sessionId: string;
+  transferId?: string | null;
   path: string;
   bytesDone: number;
   bytesTotal: number;
@@ -305,6 +306,7 @@ export interface SftpState {
 
   // Transfer State
   activeTransferSessionId: string | null;
+  activeTransferId: string | null;
   transferring: boolean;
   transferMessage: string | null;
   transferProgress: TransferProgress | null;
@@ -456,6 +458,7 @@ export const useSftpStore = create<SftpState>((set, get) => {
       error: null,
     });
 
+    let transferId: string | undefined;
     try {
       const plan = await buildTransferPlan(source, roots, target.path, () => get().cancelRequested);
       const failed: string[] = [...plan.scanErrors];
@@ -471,6 +474,16 @@ export const useSftpStore = create<SftpState>((set, get) => {
         return;
       }
       const { dirs, files } = effective;
+      if (get().cancelRequested) {
+        set({ error: "Transfer cancelled." });
+        return;
+      }
+      transferId = await api.beginSftpTransfer();
+      set({ activeTransferId: transferId });
+      if (get().cancelRequested) {
+        set({ error: "Transfer cancelled." });
+        return;
+      }
 
       const total = files.length;
       const bytesTotal = files.reduce((sum, f) => sum + f.size, 0);
@@ -521,20 +534,25 @@ export const useSftpStore = create<SftpState>((set, get) => {
           });
           try {
             if (!source.isRemote && target.isRemote) {
-              await api.uploadSftp(target.sessionId!, file.from, file.to);
+              await api.uploadSftp(target.sessionId!, file.from, file.to, transferId);
             } else if (source.isRemote && !target.isRemote) {
-              await api.downloadSftp(source.sessionId!, file.from, file.to);
+              await api.downloadSftp(source.sessionId!, file.from, file.to, transferId);
             } else if (source.isRemote && target.isRemote) {
               await api.transferRemoteSftp(
                 source.sessionId!,
                 file.from,
                 target.sessionId!,
-                file.to
+                file.to,
+                transferId
               );
             }
             doneCount++;
             completedBytes += file.size;
           } catch (e) {
+            if (get().cancelRequested) {
+              cancelled = true;
+              break;
+            }
             failed.push(`${file.from}: ${String(e)}`);
           }
         }
@@ -558,9 +576,11 @@ export const useSftpStore = create<SftpState>((set, get) => {
     } catch (e) {
       set({ error: get().cancelRequested ? "Transfer cancelled." : `Transfer failed: ${String(e)}` });
     } finally {
+      if (transferId) await api.endSftpTransfer(transferId).catch(() => {});
       set({
         transferring: false,
         activeTransferSessionId: null,
+        activeTransferId: null,
         transferMessage: null,
         transferProgress: null,
         cancelRequested: false,
@@ -605,6 +625,7 @@ export const useSftpStore = create<SftpState>((set, get) => {
 
     // Transfers
     activeTransferSessionId: null,
+    activeTransferId: null,
     transferring: false,
     transferMessage: null,
     transferProgress: null,
@@ -1081,9 +1102,13 @@ export const useSftpStore = create<SftpState>((set, get) => {
     },
 
     cancelTransfer: () => {
-      const queue = get().pendingConflicts;
+      const { pendingConflicts: queue, activeTransferId, transferring, cancelRequested } = get();
+      if (!transferring || cancelRequested) return;
+      set({ cancelRequested: true, pendingConflicts: null, transferMessage: "Cancelling transfer..." });
       if (queue) queue.resolve(null);
-      set({ cancelRequested: true, pendingConflicts: null });
+      if (activeTransferId) void api.cancelSftpTransfer(activeTransferId).catch(() => {
+        set({ transferMessage: "Waiting for current operation to finish..." });
+      });
     },
 
     resolveConflict: (action) => {
@@ -1136,7 +1161,7 @@ export const useSftpStore = create<SftpState>((set, get) => {
     applyTransferBytes: (event) => {
       const state = get();
       const prog = state.transferProgress;
-      if (!prog?.currentFile) return;
+      if (!prog?.currentFile || state.cancelRequested || event.transferId !== state.activeTransferId) return;
       // Match active transfer session
       if (state.activeTransferSessionId && event.sessionId !== state.activeTransferSessionId) {
         return;
