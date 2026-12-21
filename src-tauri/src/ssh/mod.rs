@@ -1561,7 +1561,7 @@ pub async fn detect_os_via_exec(
     .await;
 
     if let Ok(Some(slug)) = result {
-        if let Ok(()) = db.update_host_os_icon(&host_id, &slug) {
+        if let Ok(true) = db.update_host_os_icon(&host_id, &slug) {
             let _ = app.emit(
                 "host-os-detected",
                 serde_json::json!({ "host_id": host_id, "os_icon": slug }),
