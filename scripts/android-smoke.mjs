@@ -67,7 +67,7 @@ const host = await invoke(ws, "host_save", { input: {
 assert.ok(host.id);
 const sshSession = "smoke-ssh";
 await invoke(ws, "ssh_connect", { hostId: host.id, sessionId: sshSession, cols: 80, rows: 24 });
-await invoke(ws, "ssh_write", { sessionId: sshSession, data: Array.from(new TextEncoder().encode("echo TERMSH_SMOKE\\n")) });
+await invoke(ws, "ssh_write", { sessionId: sshSession, data: Array.from(new TextEncoder().encode("echo TERMSH_SMOKE\n")) });
 await invoke(ws, "ssh_disconnect", { sessionId: sshSession });
 console.log("PASS: SSH authentication, shell and write");
 const sftpSession = "smoke-sftp";
