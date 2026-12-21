@@ -342,7 +342,7 @@ function heuristicDistro(host: Host): DistroType {
 
 export function detectDistro(host: Host): DistroMeta {
   if (host.os_icon) {
-    const slug = host.os_icon as DistroType;
+    const slug = host.os_icon.replace(/^manual:/, "") as DistroType;
     const meta = DISTRO_MAP[slug];
     if (meta) return meta;
   }
