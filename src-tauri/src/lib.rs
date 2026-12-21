@@ -26,6 +26,9 @@ async fn install_signed_update(app: tauri::AppHandle) -> Result<(), String> {
     if std::env::var_os("APPIMAGE").is_none() {
         return Err("Automatic installation requires AppImage; use the package manager for DEB.".into());
     }
+    if !app.config().plugins.0.get("updater").map(|v| !v.is_null()).unwrap_or(false) {
+        return Err("This build is not configured for signed updates. Download the signed release.".into());
+    }
     let update = app.updater().map_err(|e| e.to_string())?.check().await.map_err(|e| e.to_string())?.ok_or_else(|| "No update available".to_string())?;
     update.download_and_install(|_, _| {}, || {}).await.map_err(|e| e.to_string())?;
     app.restart();
