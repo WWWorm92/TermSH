@@ -74,6 +74,7 @@ function AndroidNavigation({ active, navigate, close }: {
   const { t, i18n } = useTranslation();
   const closeRef = useRef<HTMLButtonElement>(null);
   const ru = i18n.language.startsWith("ru");
+  const hasUpdate = useUpdateStore(s => s.hasUpdate);
   useEffect(() => {
     closeRef.current?.focus();
     const onKey = (event: KeyboardEvent) => {
@@ -102,7 +103,7 @@ function AndroidNavigation({ active, navigate, close }: {
           aria-current={id === active ? "page" : undefined}>
           <Icon size={21} className="shrink-0" />
           <span>{t(`nav.${id}`, { defaultValue: id === "terminal" ? (ru ? "Терминал" : "Terminal") : id })}</span>
-          {id === active && <span className="ml-auto h-2 w-2 shrink-0 rounded-full bg-[var(--primary)]" />}
+          {id === "settings" && hasUpdate ? <span className="ml-auto h-2.5 w-2.5 shrink-0 rounded-full bg-[var(--primary)]" aria-label={ru ? "Доступно обновление" : "Update available"} /> : id === active && <span className="ml-auto h-2 w-2 shrink-0 rounded-full bg-[var(--primary)]" />}
         </button>)}
       </nav>
     </aside>
@@ -111,12 +112,13 @@ function AndroidNavigation({ active, navigate, close }: {
 
 function AndroidHeader({ terminal, menuOpen, openMenu }: { terminal: boolean; menuOpen: boolean; openMenu: () => void }) {
   const { i18n } = useTranslation();
+  const hasUpdate = useUpdateStore(s => s.hasUpdate);
   const tabs = useSessionStore(s => s.tabs);
   const active = useSessionStore(s => s.activeTabId);
   const choose = useSessionStore(s => s.setActiveTab);
   const close = useSessionStore(s => s.closeSession);
   return <header className="flex shrink-0 items-center gap-2 border-b border-[var(--border)] bg-[var(--surface-low)] px-3 py-2 pt-[max(8px,env(safe-area-inset-top))]">
-    <button type="button" aria-label={i18n.language.startsWith("ru") ? "Открыть меню" : "Open menu"} aria-expanded={menuOpen} aria-controls={menuOpen ? "android-navigation" : undefined} onClick={openMenu} className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-[var(--text-secondary)] active:bg-[var(--surface-container)]"><Menu size={23} /></button>
+    <button type="button" aria-label={i18n.language.startsWith("ru") ? "Открыть меню" : "Open menu"} aria-expanded={menuOpen} aria-controls={menuOpen ? "android-navigation" : undefined} onClick={openMenu} className="relative flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-[var(--text-secondary)] active:bg-[var(--surface-container)]"><Menu size={23} />{hasUpdate && <span className="absolute right-1 top-1 h-2.5 w-2.5 rounded-full bg-[var(--primary)]" />}</button>
     <strong className="shrink-0 text-sm text-[var(--primary)]">TermSH</strong>
     {terminal && tabs.length > 0 && <>
       <select aria-label="SSH session" value={active ?? ""} onChange={event => choose(event.target.value)}
@@ -189,7 +191,7 @@ function App() {
 
   useEffect(() => {
     refreshVault();
-    if (!isAndroid) useUpdateStore.getState().init();
+    void useUpdateStore.getState().init();
   }, [refreshVault]);
 
   useEffect(() => {
