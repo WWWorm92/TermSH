@@ -18,6 +18,19 @@ use std::sync::Arc;
 use tauri::Manager;
 use tunnel::TunnelManager;
 use vault::VaultManager;
+use tauri_plugin_updater::UpdaterExt;
+
+#[tauri::command]
+async fn install_signed_update(app: tauri::AppHandle) -> Result<(), String> {
+    #[cfg(target_os = "linux")]
+    if std::env::var_os("APPIMAGE").is_none() {
+        return Err("Automatic installation requires AppImage; use the package manager for DEB.".into());
+    }
+    let update = app.updater().map_err(|e| e.to_string())?.check().await.map_err(|e| e.to_string())?.ok_or_else(|| "No update available".to_string())?;
+    update.download_and_install(|_, _| {}, || {}).await.map_err(|e| e.to_string())?;
+    app.restart();
+}
+
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -33,10 +46,12 @@ pub fn run() {
 
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_clipboard_manager::init())
         .manage(state)
         .invoke_handler(tauri::generate_handler![
+            install_signed_update,
             commands::vault_status,
             commands::vault_setup,
             commands::vault_auto_setup,
