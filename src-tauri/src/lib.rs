@@ -44,9 +44,14 @@ pub fn run() {
 
     let state = AppState { db, vault, ssh, sftp, tunnel, pty, ai };
 
-    tauri::Builder::default()
+    let context = tauri::generate_context!();
+    let updater_configured = context.config().plugins.0.get("updater").map(|v| !v.is_null()).unwrap_or(false);
+    let builder = tauri::Builder::default();
+    let builder = if updater_configured {
+        builder.plugin(tauri_plugin_updater::Builder::new().build())
+    } else { builder };
+    builder
         .plugin(tauri_plugin_opener::init())
-        .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_clipboard_manager::init())
         .manage(state)
@@ -149,7 +154,7 @@ pub fn run() {
             commands::ai_cancel,
             commands::ai_classify_command,
         ])
-        .build(tauri::generate_context!())
+        .build(context)
         .expect("error while building termimus application")
         .run(|app_handle, event| {
             // Best-effort graceful shutdown: send a proper SSH disconnect for
