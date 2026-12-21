@@ -254,6 +254,17 @@ export function SftpView() {
     [transferRightToLeft]
   );
 
+  const handleDropEntries = useCallback((source: "left" | "right", paths: string[], targetDir?: string) => {
+    const state = useSftpStore.getState();
+    if (state.transferring || state.leftLoading || state.rightLoading) return;
+    const requested = new Set(paths);
+    const entries = (source === "left" ? state.leftEntries : state.rightEntries).filter(e => requested.has(e.path));
+    if (entries.length === 0) return;
+    // Use actual listed entries, not arbitrary paths supplied by a drag payload.
+    if (source === "left") void state.transferLeftToRight(entries, targetDir);
+    else void state.transferRightToLeft(entries, targetDir);
+  }, []);
+
   useEffect(() => {
     initLocal();
   }, [initLocal]);
@@ -306,6 +317,7 @@ export function SftpView() {
       {leftIsRemote && leftSessionId && (
         <button
           onClick={disconnectLeft}
+          disabled={transferring}
           title="Disconnect and switch back to Local Machine"
           className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-[var(--border)] bg-[var(--surface-container)] text-[var(--text-muted)] hover:border-[var(--danger)]/40 hover:bg-[var(--danger)]/15 hover:text-[var(--danger)] transition cursor-pointer"
         >
@@ -345,6 +357,7 @@ export function SftpView() {
       {rightSessionId && (
         <button
           onClick={disconnectRight}
+          disabled={transferring}
           title="Disconnect SFTP Session"
           className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-[var(--border)] bg-[var(--surface-container)] text-[var(--text-muted)] hover:border-[var(--danger)]/40 hover:bg-[var(--danger)]/15 hover:text-[var(--danger)] transition cursor-pointer"
         >
@@ -387,6 +400,9 @@ export function SftpView() {
           onOpenFile={openLeftFile}
           disabled={leftDisabled}
           onTransfer={transferLeft}
+          paneId="left"
+          transferDisabled={transferring || rightDisabled}
+          onDropEntries={handleDropEntries}
         />
 
         {/* Center Transfer Buttons & Bridge Badge */}
@@ -461,6 +477,9 @@ export function SftpView() {
           onOpenFile={openRightFile}
           disabled={rightDisabled}
           onTransfer={transferRight}
+          paneId="right"
+          transferDisabled={transferring || leftDisabled}
+          onDropEntries={handleDropEntries}
         />
       </div>
 
