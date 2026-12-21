@@ -1063,3 +1063,75 @@ export const useSessionStore = create<SessionState>((set, get) => ({
     });
   },
 }));
+
+
+// Store only saved-host references and layout, never terminal data or credentials.
+const SESSION_LAYOUT_KEY = "termsh_session_layout_v1";
+let layoutReady = false;
+let lastLayout = "";
+
+export function restoreSavedSessions(hosts: Host[]) {
+  if (layoutReady) return;
+  try {
+    const raw = localStorage.getItem(SESSION_LAYOUT_KEY);
+    if (!raw || useSessionStore.getState().tabs.length) return;
+    const saved = JSON.parse(raw) as {
+      tabs: { id: string; hostId: string }[];
+      groups: TerminalGroup[];
+      activeGroupId: string | null;
+      activeTabId: string | null;
+    };
+    if (!Array.isArray(saved.tabs) || !Array.isArray(saved.groups)) return;
+    const byId = new Map(hosts.map(h => [h.id, h]));
+    const tabs: SshTab[] = saved.tabs.flatMap(t => {
+      const host = byId.get(t.hostId);
+      return host ? [{
+        id: t.id, hostId: host.id, hostLabel: host.label,
+        hostAddress: host.username + "@" + host.address,
+        connected: false, connecting: true,
+      }] : [];
+    });
+    const valid = new Set(tabs.map(t => t.id));
+    const groups = saved.groups.flatMap(g => {
+      let root: PaneNode | null = g.rootPane;
+      for (const id of getAllSessionIdsInTree(g.rootPane)) {
+        if (!valid.has(id) && root) root = removeTabFromTree(root, id);
+      }
+      return root ? [{ ...g, rootPane: root }] : [];
+    });
+    const active = groups.find(g => g.id === saved.activeGroupId) ?? groups[0];
+    if (!active) return;
+    const pane = (saved.activeTabId && findPaneContainingTab(active.rootPane, saved.activeTabId))
+      || getAllLeafPanes(active.rootPane)[0];
+    useSessionStore.setState({
+      tabs, groups, activeGroupId: active.id, rootPane: active.rootPane,
+      activePaneId: pane?.id ?? null, activeTabId: pane?.activeTabId ?? null,
+      broadcastGroupIds: [],
+    });
+  } catch (e) {
+    console.warn("Could not restore terminal layout:", e);
+  } finally {
+    layoutReady = true;
+  }
+}
+
+useSessionStore.subscribe((state, previous) => {
+  if (!layoutReady || (state.tabs === previous.tabs && state.groups === previous.groups &&
+      state.activeTabId === previous.activeTabId && state.activeGroupId === previous.activeGroupId)) return;
+  try {
+    const tabs = state.tabs.filter(t => !t.isLocal && !t.adhoc).map(t => ({ id: t.id, hostId: t.hostId }));
+    const valid = new Set(tabs.map(t => t.id));
+    const groups = state.groups.flatMap(g => {
+      let root: PaneNode | null = g.rootPane;
+      for (const id of getAllSessionIdsInTree(g.rootPane)) {
+        if (!valid.has(id) && root) root = removeTabFromTree(root, id);
+      }
+      return root ? [{ ...g, rootPane: root }] : [];
+    });
+    const raw = JSON.stringify({ tabs, groups, activeTabId: state.activeTabId, activeGroupId: state.activeGroupId });
+    if (raw !== lastLayout) {
+      localStorage.setItem(SESSION_LAYOUT_KEY, raw);
+      lastLayout = raw;
+    }
+  } catch { /* storage unavailable */ }
+});
