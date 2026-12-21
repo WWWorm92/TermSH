@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback, useRef } from "react";
+import { useEffect, useState, useCallback, useRef, lazy, Suspense } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { LogicalSize } from "@tauri-apps/api/dpi";
 import { useVaultStore } from "./stores/useVaultStore";
@@ -16,19 +16,20 @@ import { VaultModal } from "./components/vault/VaultModal";
 import { AppLockScreen } from "./components/vault/AppLockScreen";
 import { TerminalWorkspace } from "./components/terminal/TerminalWorkspace";
 import { ErrorBoundary } from "./components/ui/ErrorBoundary";
-import { WorkspaceView } from "./components/workspaces/WorkspaceView";
-import { SftpView } from "./components/sftp/SftpView";
-import { TunnelView } from "./components/tunnels/TunnelView";
-import { SnippetView } from "./components/snippets/SnippetView";
-import { KeychainView } from "./components/keychain/KeychainView";
 import { ConfirmModal } from "./components/layout/ConfirmModal";
 import { AuthPromptModal } from "./components/terminal/AuthPromptModal";
 import { HostKeyChangedModal } from "./components/terminal/HostKeyChangedModal";
 import { SnippetModal } from "./components/snippets/SnippetModal";
-import { SettingsView } from "./components/settings/SettingsView";
 import { useKeychainStore } from "./stores/useKeychainStore";
 import { useUpdateStore } from "./stores/useUpdateStore";
 import { useAutoLock } from "./hooks/useAutoLock";
+
+const WorkspaceView = lazy(() => import("./components/workspaces/WorkspaceView").then(m => ({ default: m.WorkspaceView })));
+const SftpView = lazy(() => import("./components/sftp/SftpView").then(m => ({ default: m.SftpView })));
+const TunnelView = lazy(() => import("./components/tunnels/TunnelView").then(m => ({ default: m.TunnelView })));
+const SnippetView = lazy(() => import("./components/snippets/SnippetView").then(m => ({ default: m.SnippetView })));
+const KeychainView = lazy(() => import("./components/keychain/KeychainView").then(m => ({ default: m.KeychainView })));
+const SettingsView = lazy(() => import("./components/settings/SettingsView").then(m => ({ default: m.SettingsView })));
 
 // Helper component for native-feel stacked views:
 // Keeps views mounted in the DOM once visited, switching visibility in 0ms
@@ -53,7 +54,11 @@ function PageView({
         zIndex: active ? 5 : 0,
       }}
     >
-      <ErrorBoundary scope={scope}>{children}</ErrorBoundary>
+      <ErrorBoundary scope={scope}>
+        <Suspense fallback={<div className="flex flex-1 items-center justify-center" role="status" aria-label="Loading"><div className="h-5 w-5 animate-spin rounded-full border-2 border-[var(--border)] border-t-[var(--primary)]" /></div>}>
+          {children}
+        </Suspense>
+      </ErrorBoundary>
     </div>
   );
 }
@@ -202,7 +207,7 @@ function App() {
 
           {visitedTabs.has("sftp") && (
             <PageView active={activeNav === "sftp"} scope="sftp">
-              <SftpView />
+              <SftpView active={activeNav === "sftp"} />
             </PageView>
           )}
 
