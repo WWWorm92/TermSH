@@ -332,8 +332,8 @@ export interface SftpState {
   deleteRemoteItems: (entries: FileEntry[]) => Promise<void>;
 
   // Transfers
-  transferLeftToRight: (entries?: FileEntry[]) => Promise<void>;
-  transferRightToLeft: (entries?: FileEntry[]) => Promise<void>;
+  transferLeftToRight: (entries?: FileEntry[], targetDir?: string) => Promise<void>;
+  transferRightToLeft: (entries?: FileEntry[], targetDir?: string) => Promise<void>;
   uploadSelected: (entries?: FileEntry[]) => Promise<void>; // alias to transferLeftToRight
   downloadSelected: (entries?: FileEntry[]) => Promise<void>; // alias to transferRightToLeft
   cancelTransfer: () => void;
@@ -365,7 +365,8 @@ export const useSftpStore = create<SftpState>((set, get) => {
   const runTransfer = async (
     fromPane: SftpPane,
     roots: FileEntry[],
-    refreshTarget: () => Promise<void>
+    refreshTarget: () => Promise<void>,
+    targetDir?: string
   ): Promise<void> => {
     const state = get();
     if (roots.length === 0 || state.transferring) return;
@@ -400,8 +401,20 @@ export const useSftpStore = create<SftpState>((set, get) => {
             host: state.leftHost,
           };
 
+    if (targetDir) target.path = targetDir;
     if (source.isRemote && !source.sessionId) return;
     if (target.isRemote && !target.sessionId) return;
+    // Avoid copying a directory into itself on the same saved server.
+    if (source.isRemote && target.isRemote && source.host?.id === target.host?.id) {
+      const normalize = (p: string) => p.replace(/\\/g, "/").replace(/\/+$/, "");
+      const dest = normalize(target.path);
+      if (roots.some(root => {
+        const path = normalize(root.path);
+        return normalize(joinPath(target.path, root.name)) === path || (root.is_dir && (dest === path || dest.startsWith(path + "/")));
+      })) {
+        set({ error: "Cannot copy an item onto itself or into its own subfolder." }); return;
+      }
+    }
 
     // Determine user-friendly action verb
     let verb = "Copying";
@@ -524,6 +537,8 @@ export const useSftpStore = create<SftpState>((set, get) => {
         const more = failed.length > 5 ? `\n...and ${failed.length - 5} more` : "";
         set({ error: `${failed.length} item(s) failed to transfer:\n${sample}${more}` });
       }
+    } catch (e) {
+      set({ error: `Transfer failed: ${String(e)}` });
     } finally {
       set({
         transferring: false,
@@ -998,18 +1013,18 @@ export const useSftpStore = create<SftpState>((set, get) => {
       return get().deleteItems("right", entries);
     },
 
-    transferLeftToRight: async (entries) => {
-      const { selectedLeftFiles, rightSessionId, navigatePane, rightPath } = get();
+    transferLeftToRight: async (entries, targetDir) => {
+      const { selectedLeftFiles, rightSessionId, navigatePane } = get();
       const roots = entries ?? selectedLeftFiles;
       if (!rightSessionId || roots.length === 0) return;
-      await runTransfer("left", roots, () => navigatePane("right", rightPath));
+      await runTransfer("left", roots, () => navigatePane("right", get().rightPath), targetDir);
     },
 
-    transferRightToLeft: async (entries) => {
-      const { selectedRightFiles, rightSessionId, navigatePane, leftPath } = get();
+    transferRightToLeft: async (entries, targetDir) => {
+      const { selectedRightFiles, rightSessionId, navigatePane } = get();
       const roots = entries ?? selectedRightFiles;
       if (!rightSessionId || roots.length === 0) return;
-      await runTransfer("right", roots, () => navigatePane("left", leftPath));
+      await runTransfer("right", roots, () => navigatePane("left", get().leftPath), targetDir);
     },
 
     uploadSelected: async (entries) => {
@@ -1020,7 +1035,11 @@ export const useSftpStore = create<SftpState>((set, get) => {
       return get().transferRightToLeft(entries);
     },
 
-    cancelTransfer: () => set({ cancelRequested: true }),
+    cancelTransfer: () => {
+      const queue = get().pendingConflicts;
+      if (queue) queue.resolve(null);
+      set({ cancelRequested: true, pendingConflicts: null });
+    },
 
     resolveConflict: (action) => {
       const queue = get().pendingConflicts;
@@ -1083,7 +1102,7 @@ export const useSftpStore = create<SftpState>((set, get) => {
       set({
         transferProgress: {
           ...prog,
-          bytesTotal: prog.bytesTotal - prog.currentFile.size + currentTotal,
+          bytesTotal: prog.bytesTotal - prog.currentFileTotal + currentTotal,
           bytesDone: prog.completedBytes + done,
           currentFileDone: done,
           currentFileTotal: currentTotal,
