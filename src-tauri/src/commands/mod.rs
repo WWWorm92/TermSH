@@ -1140,9 +1140,25 @@ pub async fn sftp_rename(
 #[serde(rename_all = "camelCase")]
 struct TransferProgressEvent {
     session_id: String,
+    transfer_id: Option<String>,
     path: String,
     bytes_done: u64,
     bytes_total: u64,
+}
+
+#[tauri::command]
+pub async fn sftp_begin_transfer(state: State<'_, AppState>) -> Result<String, String> {
+    Ok(state.sftp.begin_transfer().await)
+}
+
+#[tauri::command]
+pub async fn sftp_cancel_transfer(state: State<'_, AppState>, transfer_id: String) {
+    state.sftp.cancel_transfer(&transfer_id).await;
+}
+
+#[tauri::command]
+pub async fn sftp_end_transfer(state: State<'_, AppState>, transfer_id: String) {
+    state.sftp.end_transfer(&transfer_id).await;
 }
 
 #[tauri::command]
@@ -1152,13 +1168,16 @@ pub async fn sftp_upload(
     session_id: String,
     local_path: String,
     remote_path: String,
+    transfer_id: Option<String>,
 ) -> Result<(), String> {
+    let cancellation = state.sftp.transfer_cancellation(transfer_id.as_deref()).await?;
     state
         .sftp
-        .upload_file(&session_id, &local_path, &remote_path, &|done, total| {
+        .upload_file(&session_id, &local_path, &remote_path, &cancellation, &|done, total| {
             let _ = app.emit(
                 "sftp-transfer-progress",
                 TransferProgressEvent {
+                    transfer_id: transfer_id.clone(),
                     session_id: session_id.clone(),
                     path: local_path.clone(),
                     bytes_done: done,
@@ -1176,13 +1195,16 @@ pub async fn sftp_download(
     session_id: String,
     remote_path: String,
     local_path: String,
+    transfer_id: Option<String>,
 ) -> Result<(), String> {
+    let cancellation = state.sftp.transfer_cancellation(transfer_id.as_deref()).await?;
     state
         .sftp
-        .download_file(&session_id, &remote_path, &local_path, &|done, total| {
+        .download_file(&session_id, &remote_path, &local_path, &cancellation, &|done, total| {
             let _ = app.emit(
                 "sftp-transfer-progress",
                 TransferProgressEvent {
+                    transfer_id: transfer_id.clone(),
                     session_id: session_id.clone(),
                     path: remote_path.clone(),
                     bytes_done: done,
@@ -1201,7 +1223,9 @@ pub async fn sftp_transfer_remote(
     src_path: String,
     dst_session_id: String,
     dst_path: String,
+    transfer_id: Option<String>,
 ) -> Result<(), String> {
+    let cancellation = state.sftp.transfer_cancellation(transfer_id.as_deref()).await?;
     state
         .sftp
         .transfer_remote_to_remote(
@@ -1209,10 +1233,12 @@ pub async fn sftp_transfer_remote(
             &src_path,
             &dst_session_id,
             &dst_path,
+            &cancellation,
             &|done, total| {
                 let _ = app.emit(
                     "sftp-transfer-progress",
                     TransferProgressEvent {
+                        transfer_id: transfer_id.clone(),
                         session_id: src_session_id.clone(),
                         path: src_path.clone(),
                         bytes_done: done,
