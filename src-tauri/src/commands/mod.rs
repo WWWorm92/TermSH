@@ -1315,26 +1315,37 @@ where
 }
 
 #[tauri::command]
-pub fn local_home_dir(app: AppHandle) -> Result<String, String> {
+pub async fn local_home_dir(app: AppHandle) -> Result<String, String> {
     #[cfg(target_os = "android")]
-    { return Ok(crate::android_bridge::sftp_root(&app)?.to_string_lossy().into_owned()); }
+    { let root = match crate::android_bridge::shared_sftp_root(&app)? { Some(path) => path, None => crate::android_bridge::sftp_root(&app)? }; return Ok(root.to_string_lossy().into_owned()); }
     #[cfg(not(target_os = "android"))]
     { let _ = app; Ok(sftp::get_user_home()) }
 }
 
 #[tauri::command]
 pub async fn local_list(app: AppHandle, path: Option<String>) -> Result<Vec<FileEntry>, String> {
-    let home = local_home_dir(app.clone())?;
-    let p = match path {
-        Some(s) if !s.trim().is_empty() => Path::new(&s).to_path_buf(),
-        _ => Path::new(&home).to_path_buf(),
-    };
     #[cfg(target_os = "android")]
     let p = {
-        let root = crate::android_bridge::sftp_root(&app)?;
-        let p = p.canonicalize().map_err(|e| e.to_string())?;
-        if !p.starts_with(&root) { return Err("Use the Android file picker to access files outside the TermSH folder".into()); }
+        let private = crate::android_bridge::sftp_root(&app)?;
+        let shared = crate::android_bridge::shared_sftp_root(&app)?;
+        let home = shared.as_ref().unwrap_or(&private);
+        let selected = match path {
+            Some(s) if !s.trim().is_empty() => Path::new(&s).to_path_buf(),
+            _ => home.clone(),
+        };
+        let p = selected.canonicalize().map_err(|e| e.to_string())?;
+        if !p.starts_with(&private) && !shared.as_ref().is_some_and(|shared_root| p.starts_with(shared_root)) {
+            return Err("Enable phone storage access or use the Android file picker".into());
+        }
         p
+    };
+    #[cfg(not(target_os = "android"))]
+    let p = {
+        let _ = app;
+        match path {
+            Some(s) if !s.trim().is_empty() => Path::new(&s).to_path_buf(),
+            _ => Path::new(&sftp::get_user_home()).to_path_buf(),
+        }
     };
     run_blocking(move || sftp::list_local_directory(&p)).await
 }
