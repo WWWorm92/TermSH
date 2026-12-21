@@ -1481,6 +1481,10 @@ fn parse_os_probe(command: &str, output: &str) -> Option<String> {
         "cat /etc/version" if value.contains("truenas") => "truenas",
         "cat /etc/version" if value.contains("opnsense") => "opnsense",
         "cat /etc.defaults/VERSION" if value.contains("productversion=") && value.contains("buildnumber=") => "synology",
+        "cat /proc/device-tree/model" if value.contains("raspberry pi") => "raspbian",
+        "cat /proc/device-tree/model" if value.contains("keenetic") => "keenetic",
+        "ndmc -c 'show version'" if value.contains("keenetic") || value.contains("ndms") => "keenetic",
+        "powershell.exe -NoProfile -NonInteractive -Command \"[System.Environment]::OSVersion.Platform\"" if value.lines().any(|l| l.trim() == "win32nt") => "windows",
         "uname -s" => match value.as_str() {
             "darwin" => "macos",
             "freebsd" => "freebsd",
@@ -1526,7 +1530,7 @@ pub async fn detect_os_via_exec(
         }
 
         let mut detected = None;
-        for command in ["cat /etc/os-release", "uname -s", "cmd.exe /c ver", "/system resource print", "show version", "pveversion", "cat /etc/rpi-issue", "cat /etc/version", "cat /etc.defaults/VERSION"] {
+        for command in ["cat /proc/device-tree/model", "cat /etc/os-release", "cmd.exe /c ver", "powershell.exe -NoProfile -NonInteractive -Command \"[System.Environment]::OSVersion.Platform\"", "uname -s", "ndmc -c 'show version'", "/system resource print", "show version", "pveversion", "cat /etc/rpi-issue", "cat /etc/version", "cat /etc.defaults/VERSION"] {
             let probe = tokio::time::timeout(std::time::Duration::from_secs(5), async {
                 let mut ch = handle.channel_open_session().await.map_err(|e| e.to_string())?;
                 ch.exec(true, command).await.map_err(|e| e.to_string())?;
@@ -1578,6 +1582,9 @@ mod tests {
         assert_eq!(p("uname -s", "FreeBSD\n").as_deref(), Some("freebsd"));
         assert_eq!(p("cat /etc/os-release", "ID=openwrt\n").as_deref(), Some("openwrt"));
         assert_eq!(p("cmd.exe /c ver", "command not found"), None);
+        assert_eq!(p("cat /proc/device-tree/model", "Raspberry Pi 3 Model B Rev 1.2\0").as_deref(), Some("raspbian"));
+        assert_eq!(p("ndmc -c 'show version'", "release: KeeneticOS").as_deref(), Some("keenetic"));
+        assert_eq!(p("powershell.exe -NoProfile -NonInteractive -Command \"[System.Environment]::OSVersion.Platform\"", "Win32NT\r\n").as_deref(), Some("windows"));
     }
 
     #[test]
