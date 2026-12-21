@@ -64,7 +64,7 @@ export function PaneView({ pane, visible = true }: PaneViewProps) {
   );
 
   const hosts = useHostStore((s) => s.hosts);
-  const themeId = useTerminalThemeStore((s) => s.themeId);
+  const themeId = useTerminalThemeStore((s) => s.hostThemes[tabs.find(t => t.id === pane.activeTabId)?.hostId ?? ""] || s.themeId);
   const useOscTitleAsTabName = useSettingsStore((s) => s.useOscTitleAsTabName);
   const themeBg = getTerminalTheme(themeId).xterm.background ?? "#0a0e14";
   const isFocused = activePaneId === pane.id;
