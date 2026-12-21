@@ -1,8 +1,6 @@
 name: TermSH desktop build
 on:
   workflow_dispatch:
-  push:
-    branches: [main]
 permissions:
   contents: read
 jobs:
@@ -12,10 +10,10 @@ jobs:
       matrix:
         include:
           - os: ubuntu-24.04
-            bundles: deb,appimage
+            bundles: appimage
             artifact: linux-x64
           - os: windows-latest
-            bundles: msi,nsis
+            bundles: nsis
             artifact: windows-x64
     runs-on: ${{ matrix.os }}
     steps:
