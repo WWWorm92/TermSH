@@ -114,7 +114,7 @@ export function GeneralTab() {
           </div>
           <div className="space-y-1">
             <div className="flex items-center gap-2.5">
-              <h3 className="text-base font-semibold text-[var(--text-primary)]">Termimus</h3>
+              <h3 className="text-base font-semibold text-[var(--text-primary)]">TermSH</h3>
               <span className="rounded bg-[var(--primary)]/15 px-2 py-0.5 text-[10px] font-mono font-semibold text-[var(--primary)] border border-[var(--primary)]/30">
                 v{currentVersion}
               </span>
@@ -159,7 +159,7 @@ export function GeneralTab() {
 
         <div className="mt-5 flex flex-wrap items-center gap-3 border-t border-[var(--border)] pt-4">
           <button
-            onClick={() => openExternalUrl("https://github.com/friczky/termimus")}
+            onClick={() => openExternalUrl("https://github.com/WWWorm92/TermSH")}
             className="flex items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--surface-high)] px-3 py-1.5 text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-highest)] transition-colors cursor-pointer"
           >
             <ExternalLink size={12} />
