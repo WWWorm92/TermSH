@@ -943,7 +943,6 @@ impl SessionManager {
             );
         };
 
-        let has_jump = jump_host.is_some();
 
         // ── 1. Establish Transport Stream (Direct TCP or via Jump Host ProxyJump) ──
         let (socket, jump_handle) = if let Some(jump) = jump_host {
@@ -1207,34 +1206,24 @@ impl SessionManager {
             }
         });
 
-        // Spawn OS detection in the background via a separate exec channel.
-        // Only runs when host_id is provided and not proxied via a jump host
-        // (targets behind a bastion are on private subnets, unreachable directly).
-        // Fires-and-forgets: any failure is silently ignored — it never
-        // affects the primary PTY channel or the session itself.
+        // Probe on the authenticated SSH connection, including ProxyJump.
         if let Some(hid) = host_id {
-            if !has_jump {
+            let manual = db.get_host(&hid).ok().flatten()
+                .and_then(|h| h.os_icon).map(|v| v.starts_with("manual:")).unwrap_or(false);
+            if !manual {
                 let app_for_os = app.clone();
                 let db_for_os = db.clone();
-                let addr_for_os = address.clone();
-                let port_for_os = port;
-                let user_for_os = username.clone();
-                let auth_for_os = auth.clone();
+                let session_for_os = session.clone();
                 tokio::spawn(async move {
-                    // Small delay so the interactive shell can fully initialise
-                    // before we open a second channel (avoids race conditions on
-                    // slower servers).
-                    tokio::time::sleep(tokio::time::Duration::from_millis(800)).await;
-                    detect_os_via_exec(
-                        &app_for_os,
-                        db_for_os,
-                        addr_for_os,
-                        port_for_os,
-                        user_for_os,
-                        auth_for_os,
-                        hid,
-                    )
-                    .await;
+                    let detected = tokio::time::timeout(
+                        std::time::Duration::from_secs(30),
+                        probe_os(&session_for_os.handle),
+                    ).await.ok().flatten();
+                    let slug = detected.unwrap_or_else(|| "generic".into());
+                    if let Ok(true) = db_for_os.update_host_os_icon(&hid, &slug) {
+                        let _ = app_for_os.emit("host-os-detected",
+                            serde_json::json!({ "host_id": hid, "os_icon": slug }));
+                    }
                 });
             }
         }
@@ -1501,34 +1490,7 @@ fn parse_os_probe(command: &str, output: &str) -> Option<String> {
     Some(slug.into())
 }
 
-pub async fn detect_os_via_exec(
-    app: &AppHandle,
-    db: Arc<Database>,
-    address: String,
-    port: u16,
-    username: String,
-    auth: SshAuth,
-    host_id: String,
-) -> Option<String> {
-    let result: Result<Option<String>, String> = async {
-        let config = default_client_config();
-        let handler = SshClientHandler {
-            address: address.clone(),
-            port,
-            db: db.clone(),
-            forwarded_tcpip: None,
-            // Background probe after a successful connect: stay silent.
-            app: None,
-        };
-        let mut handle = russh::client::connect(config, (address.as_str(), port), handler)
-            .await
-            .map_err(|e| e.to_string())?;
-
-        // No prompting: a background probe must never pop a 2FA dialog.
-        if authenticate(&mut handle, None, "", &username, &auth).await.is_err() {
-            return Ok(None);
-        }
-
+async fn probe_os(handle: &russh::client::Handle<SshClientHandler>) -> Option<String> {
         let mut detected = None;
         for command in ["cat /proc/device-tree/model", "cat /etc/os-release", "cmd.exe /c ver", "powershell.exe -NoProfile -NonInteractive -Command \"[System.Environment]::OSVersion.Platform\"", "uname -s", "ndmc -c 'show version'", "/system resource print", "show version", "pveversion", "cat /etc/rpi-issue", "cat /etc/version", "cat /etc.defaults/VERSION"] {
             let probe = tokio::time::timeout(std::time::Duration::from_secs(5), async {
@@ -1555,21 +1517,7 @@ pub async fn detect_os_via_exec(
                 }
             }
         }
-        let _ = handle.disconnect(Disconnect::ByApplication, "", "en").await;
-        Ok(detected)
-    }
-    .await;
-
-    if let Ok(Some(slug)) = result {
-        if let Ok(true) = db.update_host_os_icon(&host_id, &slug) {
-            let _ = app.emit(
-                "host-os-detected",
-                serde_json::json!({ "host_id": host_id, "os_icon": slug }),
-            );
-            return Some(slug);
-        }
-    }
-    None
+        detected
 }
 
 #[cfg(test)]
