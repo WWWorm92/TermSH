@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Termimus",
+  "productName": "TermSH",
   "version": "0.10.0",
-  "identifier": "com.termimus.app",
+  "identifier": "com.wworm92.termsh",
   "build": {
     "beforeDevCommand": "bun run dev",
     "devUrl": "http://localhost:1420",
@@ -13,14 +13,19 @@
     "windows": [
       {
         "label": "main",
-        "title": "Termimus",
+        "title": "TermSH",
         "width": 1280,
         "height": 800,
         "minWidth": 500,
         "minHeight": 400,
         "decorations": false,
         "shadow": false,
-        "backgroundColor": [10, 14, 20, 255],
+        "backgroundColor": [
+          10,
+          14,
+          20,
+          255
+        ],
         "theme": "Dark"
       }
     ],
@@ -36,7 +41,9 @@
         "base-uri": "'self'",
         "frame-src": "'none'"
       },
-      "dangerousDisableAssetCspModification": ["style-src"]
+      "dangerousDisableAssetCspModification": [
+        "style-src"
+      ]
     }
   },
   "bundle": {
