@@ -1,3 +1,5 @@
+import { useState } from "react";
+import { invoke } from "@tauri-apps/api/core";
 import { HostCsvTransfer } from "./HostCsvTransfer";
 import { Globe, Cpu, Shield, Layers, ArrowUpCircle, CheckCircle2, RotateCw, ExternalLink } from "lucide-react";
 import { useTranslation } from "react-i18next";
@@ -8,7 +10,15 @@ import { CustomSelect } from "../ui/CustomSelect";
 import { openExternalUrl } from "../../lib/openUrl";
 
 export function GeneralTab() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const ru = i18n.language.startsWith('ru');
+  const [installing, setInstalling] = useState(false);
+  const [installError, setInstallError] = useState<string | null>(null);
+  const installUpdate = async () => {
+    if (!window.confirm(ru ? 'Активные SSH-сессии будут закрыты. Обновить приложение?' : 'Active SSH sessions will close. Install update?')) return;
+    setInstalling(true); setInstallError(null);
+    try { await invoke('install_signed_update'); } catch (e) { setInstallError(String(e)); } finally { setInstalling(false); }
+  };
   const { language, setLanguage } = useSettingsStore();
   const { currentVersion, latestVersion, hasUpdate, releaseUrl, isChecking, checkForUpdates } =
     useUpdateStore();
@@ -89,11 +99,12 @@ export function GeneralTab() {
           <div className="flex items-center gap-2 shrink-0">
             {hasUpdate && releaseUrl && (
               <button
-                onClick={() => openExternalUrl(releaseUrl)}
+                onClick={installUpdate}
+                disabled={installing}
                 className="flex items-center gap-1.5 rounded-lg bg-[var(--primary)] px-3.5 py-2 text-xs font-semibold text-[var(--on-primary)] hover:bg-[var(--primary)]/90 transition-colors cursor-pointer"
               >
                 <ArrowUpCircle size={13} />
-                {t("settings.general.downloadUpdate")}
+                {installing ? (ru ? "Установка…" : "Installing…") : (ru ? "Обновить сейчас" : "Update now")}
               </button>
             )}
             <button
@@ -106,6 +117,7 @@ export function GeneralTab() {
             </button>
           </div>
         </div>
+        {installError && <p className="text-xs text-[var(--text-muted)]">{installError} <button className="underline" onClick={() => openExternalUrl(releaseUrl)}>{ru ? 'Скачать вручную' : 'Download manually'}</button></p>}
       </div>
 
       {/* ── Section 3: App Banner & Architecture ───────────────────────────── */}
