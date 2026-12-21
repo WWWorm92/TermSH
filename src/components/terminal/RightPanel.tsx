@@ -2,12 +2,10 @@ import { useEffect, useRef, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 import {
   useRightPanelStore,
-  RightPanelTab,
   RIGHT_PANEL_MIN_WIDTH,
   clampRightPanelWidth,
 } from "../../stores/useRightPanelStore";
 import { SnippetSidebar } from "../snippets/SnippetSidebar";
-import { AiSidebar } from "./AiSidebar";
 
 /** Keyboard resize step (px); Shift multiplies it. */
 const KEY_STEP = 16;
@@ -20,14 +18,9 @@ const KEY_STEP = 16;
  * the snippet search state. The left edge is draggable to resize the panel.
  */
 export function RightPanel() {
-  const { isOpen, activeTab, width } = useRightPanelStore(
-    useShallow((s) => ({ isOpen: s.isOpen, activeTab: s.activeTab, width: s.width }))
+  const { isOpen, width } = useRightPanelStore(
+    useShallow((s) => ({ isOpen: s.isOpen, width: s.width }))
   );
-  const [visited, setVisited] = useState<Set<RightPanelTab>>(() => new Set([activeTab]));
-
-  useEffect(() => {
-    setVisited((prev) => (prev.has(activeTab) ? prev : new Set(prev).add(activeTab)));
-  }, [activeTab]);
 
   // Re-clamp when the window shrinks so the terminal always keeps enough room.
   useEffect(() => {
@@ -49,16 +42,7 @@ export function RightPanel() {
     >
       <RightPanelResizeHandle width={width} />
 
-      {visited.has("snippets") && (
-        <div className={activeTab === "snippets" ? "flex min-h-0 flex-1 flex-col" : "hidden"}>
-          <SnippetSidebar />
-        </div>
-      )}
-      {visited.has("ai") && (
-        <div className={activeTab === "ai" ? "flex min-h-0 flex-1 flex-col" : "hidden"}>
-          <AiSidebar active={activeTab === "ai"} />
-        </div>
-      )}
+      <div className="flex min-h-0 flex-1 flex-col"><SnippetSidebar /></div>
     </aside>
   );
 }
