@@ -54,7 +54,7 @@ function loadInitial(): Persisted {
       const parsed = JSON.parse(raw);
       return {
         isOpen: !!parsed.isOpen,
-        activeTab: parsed.activeTab === "ai" ? "ai" : "snippets",
+        activeTab: "snippets",
         width:
           typeof parsed.width === "number"
             ? clampRightPanelWidth(parsed.width)
@@ -66,7 +66,7 @@ function loadInitial(): Persisted {
     const snippetsOpen = localStorage.getItem("termimus_snippet_sidebar_open") === "true";
     return {
       isOpen: aiOpen || snippetsOpen,
-      activeTab: aiOpen ? "ai" : "snippets",
+      activeTab: "snippets",
       width: RIGHT_PANEL_DEFAULT_WIDTH,
     };
   } catch {
@@ -100,10 +100,11 @@ export const useRightPanelStore = create<RightPanelState>((set, get) => {
     ...loadInitial(),
 
     toggle: () => update({ isOpen: !get().isOpen }),
-    open: (tab) => update({ isOpen: true, activeTab: tab ?? get().activeTab }),
+    open: (tab) => update({ isOpen: true, activeTab: tab === "snippets" ? tab : "snippets" }),
     close: () => update({ isOpen: false }),
-    setTab: (tab) => update({ activeTab: tab }),
+    setTab: (tab) => { if (tab === "snippets") update({ activeTab: tab }); },
     toggleTab: (tab) => {
+      if (tab !== "snippets") return;
       const { isOpen, activeTab } = get();
       if (isOpen && activeTab === tab) update({ isOpen: false });
       else update({ isOpen: true, activeTab: tab });
