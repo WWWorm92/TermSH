@@ -324,7 +324,8 @@ function handleCopilotShortcut(sessionId: string) {
  */
 function applyAppearanceToEntry(entry: TerminalSessionEntry, sessionId?: string) {
   const store = useTerminalThemeStore.getState();
-  const theme = getTerminalTheme(store.themeId);
+  const hostId = useSessionStore.getState().tabs.find(t => t.id === sessionId)?.hostId;
+  const theme = getTerminalTheme((hostId && store.hostThemes[hostId]) || store.themeId);
   const themeBg = theme.xterm.background ?? "#0a0e14";
   applyTerminalAppearance(entry.term, theme, store.font);
   if (entry.element) {
@@ -687,7 +688,7 @@ export function disposeTerminalSession(sessionId: string) {
 
 export function XtermView({ sessionId, hostId, visible, isFocused = true }: XtermViewProps) {
   const { t } = useTranslation();
-  const themeId = useTerminalThemeStore((s) => s.themeId);
+  const themeId = useTerminalThemeStore((s) => s.hostThemes[hostId] || s.themeId);
   const currentTheme = getTerminalTheme(themeId);
   const themeBg = currentTheme.xterm.background ?? "#0a0e14";
 
@@ -934,7 +935,7 @@ export function XtermView({ sessionId, hostId, visible, isFocused = true }: Xter
       // Create new terminal instance (theme/font come from the store,
       // falling back to the classic Terminal Obsidian defaults).
       const themeStore = useTerminalThemeStore.getState();
-      const initialTheme = getTerminalTheme(themeStore.themeId);
+      const initialTheme = getTerminalTheme(themeStore.hostThemes[hostId] || themeStore.themeId);
       const initialFont = themeStore.font;
       const domWrapper = document.createElement("div");
       domWrapper.className = "w-full h-full";
@@ -1134,7 +1135,7 @@ export function XtermView({ sessionId, hostId, visible, isFocused = true }: Xter
         return {
           settings: s.highlight,
           profileId: DEFAULT_PROFILE_ID,
-          colors: getTerminalTheme(s.themeId).semantic,
+          colors: getTerminalTheme(s.hostThemes[hostId] || s.themeId).semantic,
         };
       });
       entry.highlighter = highlighter;
