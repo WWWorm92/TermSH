@@ -1,3 +1,4 @@
+import { HostCsvTransfer } from "./HostCsvTransfer";
 import { Globe, Cpu, Shield, Layers, ArrowUpCircle, CheckCircle2, RotateCw, ExternalLink } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { useSettingsStore } from "../../stores/useSettingsStore";
@@ -15,6 +16,7 @@ export function GeneralTab() {
   return (
     <div className="space-y-5">
       <InterfaceThemePicker />
+      <HostCsvTransfer />
       {/* ── Section 1: Language ────────────────────────────────────────────── */}
       <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface-low)] p-5 shadow-sm">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
