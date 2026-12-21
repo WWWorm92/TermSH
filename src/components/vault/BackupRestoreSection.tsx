@@ -95,11 +95,11 @@ export function BackupRestoreSection() {
     try {
       const isEncrypted = exportPassphrase.trim().length > 0;
       const ext = isEncrypted ? "enc.json" : "json";
-      const defaultName = `termimus-backup-${today()}.${ext}`;
+      const defaultName = `termsh-backup-${today()}.${ext}`;
 
       // Native OS save-file dialog
       const selected = await save({
-        title: "Save Termimus Backup",
+        title: "Save TermSH Backup",
         defaultPath: defaultName,
         filters: isEncrypted
           ? [{ name: "Encrypted Backup", extensions: ["enc.json", "json"] }]
@@ -135,7 +135,7 @@ export function BackupRestoreSection() {
       const selected = await open({
         multiple: false,
         directory: false,
-        title: "Select Termimus Backup File",
+        title: "Select TermSH Backup File",
         filters: [{ name: "Backup JSON", extensions: ["json", "enc.json"] }],
       });
 
