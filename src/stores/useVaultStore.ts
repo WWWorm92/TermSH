@@ -48,16 +48,30 @@ export const useVaultStore = create<VaultState>((set, get) => ({
         api.isVaultBiometricSupported().catch(() => false),
       ]);
 
+      if (!status.is_initialized && !get().isAppLocked) {
+        try {
+          if (await api.autoSetupVault()) {
+            useSettingsStore.getState().setUseOsKeyring(true);
+            set({ isInitialized: true, isUnlocked: true, isUnlockPromptOpen: false,
+              isLoading: false, error: null, isBiometricSupported: biometricSupported });
+            return;
+          }
+        } catch (e) {
+          set({ isLoading: false, error: "OS keyring unavailable: " + String(e) });
+          return;
+        }
+      }
+
       // If vault is initialized but locked, attempt silent unlock via OS keyring
       // before surfacing the password modal to the user. Skipped while the app
       // is manually locked: returning from the lock screen must be a conscious
       // authentication (password/biometric), never a silent keyring hit.
       if (status.is_initialized && !status.is_unlocked && !get().isAppLocked) {
-        const { useOsKeyring } = useSettingsStore.getState();
-        if (useOsKeyring) {
+        {
           try {
             const unlocked = await api.unlockVaultKeyring();
             if (unlocked) {
+              useSettingsStore.getState().setUseOsKeyring(true);
               set({
                 isInitialized: true,
                 isUnlocked: true,
