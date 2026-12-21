@@ -4,11 +4,35 @@ on:
   push:
     tags: ['v*']
     branches: [main]
-    paths: ['.github/workflows/termsh-release.yml', 'src-tauri/tauri.conf.json']
+    paths: ['src-tauri/tauri.conf.json']
 permissions:
   contents: write
+concurrency:
+  group: termsh-release
+  cancel-in-progress: false
 jobs:
+  prepare:
+    runs-on: ubuntu-24.04
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+      publish: ${{ steps.version.outputs.publish }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: version
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          version=$(jq -er .version src-tauri/tauri.conf.json)
+          tag="v$version"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          if gh release view "$tag" --json isDraft --jq '.isDraft' > /tmp/termsh-draft 2>/dev/null && grep -qx false /tmp/termsh-draft; then
+            echo 'publish=false' >> "$GITHUB_OUTPUT"
+          else
+            echo 'publish=true' >> "$GITHUB_OUTPUT"
+          fi
   release:
+    needs: prepare
+    if: needs.prepare.outputs.publish == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -48,10 +72,27 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
-          tagName: v__VERSION__
-          releaseName: TermSH v__VERSION__
+          tagName: ${{ needs.prepare.outputs.tag }}
+          releaseName: TermSH ${{ needs.prepare.outputs.tag }}
           releaseBody: Signed TermSH desktop update.
           releaseDraft: true
           prerelease: false
           includeUpdaterJson: true
           args: --bundles ${{ matrix.bundles }}
+  publish:
+    needs: [prepare, release]
+    if: needs.prepare.outputs.publish == 'true' && needs.release.result == 'success'
+    runs-on: ubuntu-24.04
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ needs.prepare.outputs.tag }}
+    steps:
+      - name: Verify signed release assets and publish
+        run: |
+          set -euo pipefail
+          gh release view "$TAG" --json isDraft,assets > release.json
+          jq -e '.isDraft and ([.assets[].name] | any(endswith(".AppImage"))) and ([.assets[].name] | any(endswith(".AppImage.sig"))) and ([.assets[].name] | any(endswith(".exe"))) and ([.assets[].name] | any(endswith(".exe.sig"))) and ([.assets[].name] | index("latest.json") != null)' release.json
+          gh release download "$TAG" --pattern latest.json
+          jq -e --arg version "${TAG#v}" '.version == $version and (.platforms["linux-x86_64"].signature | length > 0) and (.platforms["windows-x86_64"].signature | length > 0)' latest.json
+          gh release edit "$TAG" --draft=false --latest
