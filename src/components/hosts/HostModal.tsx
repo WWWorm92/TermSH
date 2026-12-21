@@ -91,7 +91,7 @@ export function HostModal({ onOpenKeychain }: HostModalProps = {}) {
       setAuthMethod(isPrivateKey ? "private_key" : isAgent ? "agent" : "password");
       setTagInput(editingHost.tags.join(", "));
       setFolderId(editingHost.folder_id ?? "");
-      setOsIcon(editingHost.os_icon ?? "");
+      setOsIcon(editingHost.os_icon?.startsWith("manual:") ? editingHost.os_icon.slice(7) : "");
       setJumpHostId(editingHost.jump_host_id ?? "");
 
       const isKeychain = keychainItems.some(
@@ -128,7 +128,7 @@ export function HostModal({ onOpenKeychain }: HostModalProps = {}) {
       setAuthMethod(isPrivateKey ? "private_key" : isAgent ? "agent" : "password");
       setTagInput(templateHost.tags.join(", "));
       setFolderId(templateHost.folder_id ?? defaultFolderId ?? "");
-      setOsIcon(templateHost.os_icon ?? "");
+      setOsIcon(templateHost.os_icon?.startsWith("manual:") ? templateHost.os_icon.slice(7) : "");
       setJumpHostId(templateHost.jump_host_id ?? "");
 
       // If source host used a reusable Keychain item, preserve that link.
@@ -272,7 +272,7 @@ export function HostModal({ onOpenKeychain }: HostModalProps = {}) {
         passphrase: undefined,
         tags,
         folder_id: folderId || null,
-        os_icon: osIcon || null,
+        os_icon: osIcon,
         jump_host_id: jumpHostId || null,
       };
 
