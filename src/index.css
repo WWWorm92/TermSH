@@ -53,19 +53,19 @@
 
 @layer base {
   :root {
-    --canvas: #0a0e14;
-    --surface: #10141a;
-    --surface-low: #181c22;
-    --surface-container: #1c2026;
-    --surface-high: #262a31;
-    --surface-highest: #31353c;
-    --border: #262a31;
-    --border-subtle: #30363d;
-    --border-muted: #1f242c;
+    --canvas: #303030;
+    --surface: #353535;
+    --surface-low: #292929;
+    --surface-container: #3b3b3b;
+    --surface-high: #484848;
+    --surface-highest: #555555;
+    --border: #484848;
+    --border-subtle: #505050;
+    --border-muted: #404040;
 
-    --primary: #00d2b4;
-    --primary-hover: #2adec0;
-    --on-primary: #00382e;
+    --primary: #818cf8;
+    --primary-hover: #a5b4fc;
+    --on-primary: #17172b;
 
     --secondary: #38bdf8;
     --tertiary: #cbacff;
@@ -73,9 +73,9 @@
     --danger: #f85149;
     --warning: #e3b341;
 
-    --text-primary: #f0f6fc;
-    --text-secondary: #8b949e;
-    --text-muted: #6e7681;
+    --text-primary: #f2f2f2;
+    --text-secondary: #bdbdbd;
+    --text-muted: #a3a3a3;
 
     /* Backward-compat aliases for older components */
     --background: var(--canvas);
@@ -101,7 +101,7 @@
     border: 1px solid var(--border);
     border-radius: 0.5rem;
     padding-right: 2.5rem !important;
-    background-image: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 24 24' stroke='%238b949e' stroke-width='2'%3e%3cpath stroke-linecap='round' stroke-linejoin='round' d='m6 9 6 6 6-6'/%3e%3c/svg%3e");
+    background-image: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 24 24' stroke='%23bdbdbd' stroke-width='2'%3e%3cpath stroke-linecap='round' stroke-linejoin='round' d='m6 9 6 6 6-6'/%3e%3c/svg%3e");
     background-position: right 0.75rem center;
     background-repeat: no-repeat;
     background-size: 1rem 1rem;
@@ -116,7 +116,7 @@
   select:focus {
     outline: none;
     border-color: var(--primary);
-    box-shadow: 0 0 0 1px rgba(0, 210, 180, 0.25);
+    box-shadow: 0 0 0 1px rgba(129, 140, 248, 0.25);
   }
 
   select:disabled {
@@ -125,8 +125,8 @@
   }
 
   select option {
-    background-color: #1c2026;
-    color: #f0f6fc;
+    background-color: #3b3b3b;
+    color: #f2f2f2;
     padding: 8px 12px;
   }
 
@@ -168,11 +168,11 @@
     background: transparent;
   }
   ::-webkit-scrollbar-thumb {
-    background: #262a31;
+    background: #484848;
     border-radius: 3px;
   }
   ::-webkit-scrollbar-thumb:hover {
-    background: #3b424e;
+    background: #666666;
   }
 
   .gpu-layer {
