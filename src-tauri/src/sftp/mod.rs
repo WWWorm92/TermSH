@@ -292,10 +292,12 @@ impl SftpManager {
         let conn = self.connection(session_id).await?;
         // Keep the result order aligned with the supplied paths while allowing
         // multiple SFTP requests in flight on high-latency links.
-        let result = stream::iter(paths.iter())
-            .map(|path| {
+        let mut result = Vec::with_capacity(paths.len());
+        for batch in paths.chunks(8) {
+            let mut requests = stream::FuturesOrdered::new();
+            for path in batch {
                 let conn = &conn;
-                async move {
+                requests.push_back(async move {
                     conn.sftp.metadata(path).await.ok().map(|md| FileEntry {
                         name: Path::new(path)
                             .file_name()
@@ -307,11 +309,12 @@ impl SftpManager {
                         modified: md.mtime.map(|t| t as u64),
                         permissions: md.permissions,
                     })
-                }
-            })
-            .buffered(8)
-            .collect()
-            .await;
+                });
+            }
+            while let Some(entry) = requests.next().await {
+                result.push(entry);
+            }
+        }
         Ok(result)
     }
 
