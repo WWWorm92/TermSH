@@ -1509,7 +1509,7 @@ pub async fn detect_os_via_exec(
     username: String,
     auth: SshAuth,
     host_id: String,
-) {
+) -> Option<String> {
     let result: Result<Option<String>, String> = async {
         let config = default_client_config();
         let handler = SshClientHandler {
@@ -1566,8 +1566,10 @@ pub async fn detect_os_via_exec(
                 "host-os-detected",
                 serde_json::json!({ "host_id": host_id, "os_icon": slug }),
             );
+            return Some(slug);
         }
     }
+    None
 }
 
 #[cfg(test)]
