@@ -18,7 +18,6 @@ import { useKeychainStore } from "../../stores/useKeychainStore";
 import { useWorkspaceStore } from "../../stores/useWorkspaceStore";
 import { useUpdateStore } from "../../stores/useUpdateStore";
 import { openExternalUrl } from "../../lib/openUrl";
-import kofiIcon from "../../assets/kofi.png";
 
 export type ActiveTab = "hosts" | "workspaces" | "terminal" | "sftp" | "keychain" | "tunnels" | "snippets" | "settings";
 
@@ -53,16 +52,16 @@ export function Sidebar({ activeNav, onNavChange }: SidebarProps) {
   ];
 
   return (
-    <aside className="flex h-full w-56 shrink-0 flex-col overflow-hidden border-r border-[var(--border)] bg-[var(--canvas)] select-none">
+    <aside className="flex h-full w-52 shrink-0 flex-col overflow-hidden border-r border-[var(--border)] bg-[var(--surface-low)] select-none">
       {/* Navigation Items */}
-      <nav className="flex flex-1 flex-col w-full overflow-y-auto gap-1 px-3 pt-3 pb-1">
+      <nav className="flex flex-1 flex-col w-full overflow-y-auto gap-1 px-2 pt-4 pb-1">
         {navItems.map(({ icon: Icon, label, id, badge, badgeDot }, idx) => {
           const active = activeNav === id;
           return (
             <button
               key={`${id}-${idx}`}
               onClick={() => onNavChange(id)}
-              className={`group relative flex h-10 w-full items-center rounded-xl transition-colors text-left overflow-hidden ${
+              className={`group relative flex h-10 w-full items-center rounded-lg transition-colors text-left overflow-hidden ${
                 active
                   ? "bg-[var(--surface-high)] text-[var(--primary)] font-semibold shadow-sm"
                   : "text-[var(--text-secondary)] hover:bg-[var(--surface-container)] hover:text-[var(--text-primary)]"
@@ -80,7 +79,7 @@ export function Sidebar({ activeNav, onNavChange }: SidebarProps) {
               </div>
               <span
                 className={`flex-1 text-left truncate text-[13px] ${
-                  active ? "font-bold" : "font-medium"
+                  active ? "font-semibold" : "font-medium"
                 }`}
               >
                 {label}
@@ -179,27 +178,12 @@ export function Sidebar({ activeNav, onNavChange }: SidebarProps) {
               <button
                 type="button"
                 onClick={() => onNavChange("settings")}
-                title={`Termimus v${currentVersion} (Click to open Settings & About)`}
+                title={`TermSH v${currentVersion} (Click to open Settings & About)`}
                 className="font-mono text-[10px] text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors cursor-pointer select-none"
               >
                 v{currentVersion}
               </button>
             )}
-
-            {/* Compact Ko-fi link */}
-            <button
-              type="button"
-              onClick={() => openExternalUrl("https://ko-fi.com/termimus")}
-              title="Support Termimus on Ko-fi"
-              className="group/kofi inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-container)] transition-colors cursor-pointer"
-            >
-              <img
-                src={kofiIcon}
-                alt="Ko-fi"
-                className="w-3.5 h-auto object-contain transition-transform group-hover/kofi:scale-110 drop-shadow-xs"
-              />
-              <span className="font-medium">Support</span>
-            </button>
           </div>
         </div>
       </div>
