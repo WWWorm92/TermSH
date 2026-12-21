@@ -337,14 +337,14 @@ impl Database {
         Ok(())
     }
 
-    pub fn update_host_os_icon(&self, id: &str, os_icon: &str) -> Result<()> {
+    pub fn update_host_os_icon(&self, id: &str, os_icon: &str) -> Result<bool> {
         let conn = self.conn.lock();
         let now = chrono::Utc::now().to_rfc3339();
-        conn.execute(
+        let changed = conn.execute(
             "UPDATE hosts SET os_icon = ?1, updated_at = ?2 WHERE id = ?3 AND (os_icon IS NULL OR os_icon NOT LIKE 'manual:%')",
             params![os_icon, now, id],
         )?;
-        Ok(())
+        Ok(changed > 0)
     }
 
     pub fn delete_host(&self, id: &str) -> Result<()> {
