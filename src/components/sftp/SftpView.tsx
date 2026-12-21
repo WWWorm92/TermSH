@@ -427,7 +427,7 @@ export function SftpView({ active = true }: { active?: boolean }) {
       )}
 
       {/* Dual Pane + Center Transfer Buttons */}
-      <div className="flex min-h-0 flex-1 gap-2 overflow-hidden">
+      <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-hidden md:flex-row">
         {/* Left Pane: Local or Remote 1 */}
         <FilePane
           headerLeft={leftHeaderSelector}
@@ -453,7 +453,7 @@ export function SftpView({ active = true }: { active?: boolean }) {
         />
 
         {/* Center Transfer Buttons & Bridge Badge */}
-        <div className="flex shrink-0 flex-col items-center justify-center gap-2 px-1">
+        <div className="flex shrink-0 items-center justify-center gap-2 px-1 md:flex-col">
           {isCloudToCloud && (
             <div
               className="mb-1 flex h-8 w-8 items-center justify-center rounded-lg border border-[var(--accent)]/40 bg-[var(--accent)]/15 text-[var(--accent)] shadow-sm transition hover:bg-[var(--accent)]/25 cursor-help"
@@ -481,7 +481,7 @@ export function SftpView({ active = true }: { active?: boolean }) {
             )}
             className="flex h-9 w-9 items-center justify-center rounded-lg bg-[var(--accent)] text-white shadow-md transition hover:bg-[var(--accent-hover)] disabled:opacity-20 cursor-pointer disabled:cursor-not-allowed"
           >
-            <ArrowRight size={16} />
+            <ArrowRight size={16} className="rotate-90 md:rotate-0" />
           </button>
 
           <button
@@ -502,7 +502,7 @@ export function SftpView({ active = true }: { active?: boolean }) {
             )}
             className="flex h-9 w-9 items-center justify-center rounded-lg bg-[var(--accent)] text-white shadow-md transition hover:bg-[var(--accent-hover)] disabled:opacity-20 cursor-pointer disabled:cursor-not-allowed"
           >
-            <ArrowLeft size={16} />
+            <ArrowLeft size={16} className="rotate-90 md:rotate-0" />
           </button>
         </div>
 
