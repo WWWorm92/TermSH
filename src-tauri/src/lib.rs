@@ -74,6 +74,7 @@ pub fn run() {
             commands::vault_change_password,
             commands::vault_reset,
             commands::host_list,
+            commands::host_detect_os,
             commands::host_save,
             commands::host_delete,
             commands::folder_list,
