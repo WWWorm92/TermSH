@@ -64,9 +64,11 @@ export function SftpView({ active = true }: { active?: boolean }) {
   const android = /Android/i.test(navigator.userAgent);
   const ru = i18n.language.startsWith("ru");
   const [localRoot, setLocalRoot] = useState<string>();
+  const [storageMode, setStorageMode] = useState<"granted" | "permission_required" | "unsupported" | null>(null);
+  const [storageBusy, setStorageBusy] = useState(false);
   const [picking, setPicking] = useState(false);
   const [pickerError, setPickerError] = useState<string | null>(null);
-  useEffect(() => { if (android) void api.getLocalHomeDir().then(setLocalRoot).catch(e => setPickerError(String(e))); }, [android]);
+
   const hosts = useHostStore((s) => s.hosts);
   const [nativeDropPane, setNativeDropPane] = useState<"left" | "right" | null>(null);
   const [editingFile, setEditingFile] = useState<{
@@ -147,6 +149,42 @@ export function SftpView({ active = true }: { active?: boolean }) {
       transferRightToLeft: s.transferRightToLeft,
     }))
   );
+
+  const refreshAndroidStorage = useCallback(async () => {
+    if (!android) return;
+    try {
+      const info = await invoke<{status:"granted" | "permission_required" | "unsupported";root:string}>("android_storage_status");
+      setStorageMode(info.status);
+      setLocalRoot(info.root);
+      const state = useSftpStore.getState();
+      if (state.leftSourceType === "local" && !state.transferring && !state.leftLoading && (!state.leftPath || (state.leftPath !== info.root && !state.leftPath.startsWith(info.root + "/")))) {
+        await state.navigatePane("left", info.root);
+      }
+    } catch (e) { setPickerError(String(e)); }
+  }, [android]);
+
+  useEffect(() => {
+    if (!android || !active) return;
+    const refresh = () => { if (document.visibilityState === "visible") void refreshAndroidStorage(); };
+    void refreshAndroidStorage();
+    window.addEventListener("focus", refresh);
+    document.addEventListener("visibilitychange", refresh);
+    return () => { window.removeEventListener("focus", refresh); document.removeEventListener("visibilitychange", refresh); };
+  }, [android, active, leftSourceType, refreshAndroidStorage]);
+
+  useEffect(() => {
+    if (!android || !active || !localRoot || leftSourceType !== "local" || leftLoading || transferring || error || !leftPath) return;
+    if (leftPath !== localRoot && !leftPath.startsWith(localRoot + "/")) void navigatePane("left", localRoot);
+  }, [android, active, localRoot, leftSourceType, leftLoading, transferring, error, leftPath, navigatePane]);
+
+  async function enablePhoneFiles() {
+    setStorageBusy(true); setPickerError(null);
+    try {
+      const status = await invoke<string>("android_request_storage_access");
+      if (status === "granted") await refreshAndroidStorage();
+    } catch (e) { setPickerError(String(e)); }
+    finally { setStorageBusy(false); }
+  }
 
   // Left pane connect / switch handler
   const handleLeftSourceChange = useCallback(
@@ -378,7 +416,7 @@ export function SftpView({ active = true }: { active?: boolean }) {
           options={[
             {
               value: "local",
-              label: android ? (ru ? "Файлы TermSH" : "TermSH files") : `💻 ${t("sftp.localMachine")}`,
+              label: android ? (storageMode === "granted" ? (ru ? "Память телефона" : "Phone storage") : (ru ? "Файлы TermSH" : "TermSH files")) : `💻 ${t("sftp.localMachine")}`,
               description: android ? undefined : "(Local)",
             },
             ...hosts.map((h) => ({
@@ -453,7 +491,9 @@ export function SftpView({ active = true }: { active?: boolean }) {
         </div>
       )}
 
-      {android && !leftIsRemote && <div className="mb-2 flex flex-wrap gap-2">
+      {android && !leftIsRemote && storageMode !== "granted" && <div className="mb-2 flex flex-wrap gap-2">
+        {storageMode !== "unsupported" && <button type="button" disabled={storageBusy || transferring} onClick={() => void enablePhoneFiles()} className="basis-full rounded-lg bg-[var(--primary)] px-3 py-2 text-xs font-semibold text-[var(--on-primary)] disabled:opacity-40">{ru ? "Разрешить доступ к памяти телефона" : "Allow phone storage access"}</button>}
+        {storageMode !== "unsupported" && <p className="basis-full text-[10px] text-[var(--text-muted)]">{ru ? "Android попросит доступ к общей памяти. Файлы останутся на телефоне." : "Android will request shared storage access. Files stay on the phone."}</p>}
         <button type="button" disabled={picking || transferring || leftLoading} onClick={() => void importAndroid()} className="flex-1 rounded-lg border border-[var(--border)] bg-[var(--surface-high)] px-2 py-2 text-xs disabled:opacity-40">{ru ? "Добавить файлы" : "Add files"}</button>
         <button type="button" disabled={picking || transferring || selectedLeftFiles.length !== 1 || selectedLeftFiles[0]?.is_dir} onClick={() => void exportAndroid()} className="flex-1 rounded-lg border border-[var(--border)] bg-[var(--surface-high)] px-2 py-2 text-xs disabled:opacity-40">{ru ? "Сохранить в телефон" : "Save to phone"}</button>
       </div>}
