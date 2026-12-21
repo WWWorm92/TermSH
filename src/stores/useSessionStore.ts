@@ -1069,6 +1069,7 @@ export const useSessionStore = create<SessionState>((set, get) => ({
 const SESSION_LAYOUT_KEY = "termsh_session_layout_v1";
 let layoutReady = false;
 let lastLayout = "";
+let lastLayoutRefs = "";
 
 export function restoreSavedSessions(hosts: Host[]) {
   if (layoutReady) return;
@@ -1120,6 +1121,10 @@ useSessionStore.subscribe((state, previous) => {
       state.activeTabId === previous.activeTabId && state.activeGroupId === previous.activeGroupId)) return;
   try {
     const tabs = state.tabs.filter(t => !t.isLocal && !t.adhoc).map(t => ({ id: t.id, hostId: t.hostId }));
+    const refs = JSON.stringify(tabs);
+    if (refs === lastLayoutRefs && state.groups === previous.groups &&
+        state.activeTabId === previous.activeTabId && state.activeGroupId === previous.activeGroupId) return;
+    lastLayoutRefs = refs;
     const valid = new Set(tabs.map(t => t.id));
     const groups = state.groups.flatMap(g => {
       let root: PaneNode | null = g.rootPane;
