@@ -21,9 +21,9 @@
         "decorations": false,
         "shadow": false,
         "backgroundColor": [
-          10,
-          14,
-          20,
+          48,
+          48,
+          48,
           255
         ],
         "theme": "Dark"
