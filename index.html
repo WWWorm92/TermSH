@@ -7,7 +7,8 @@
     <title>TermSH</title>
     <!-- Pre-paint dark background: prevents white/unstyled flash before CSS bundle loads -->
     <style>html,body,#root{background-color:#303030;color-scheme:dark;}</style>
-  </head>
+  <script>try { document.documentElement.dataset.termshTheme = localStorage.getItem('termsh-interface-theme') || 'gray'; } catch {} </script>
+</head>
 
   <body>
     <div id="root"></div>
