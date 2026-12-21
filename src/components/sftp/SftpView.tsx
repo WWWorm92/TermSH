@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
+import { invoke } from "@tauri-apps/api/core";
+import { open, save } from "@tauri-apps/plugin-dialog";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { useVaultStore } from "../../stores/useVaultStore";
 import { useTranslation } from "react-i18next";
@@ -18,7 +20,7 @@ import { FilePane } from "./FilePane";
 import { FileEditorModal } from "./FileEditorModal";
 import { TransferConflictModal } from "./TransferConflictModal";
 import { TransferProgressOverlay } from "./TransferProgressOverlay";
-import { FileEntry } from "../../lib/api";
+import { FileEntry, api } from "../../lib/api";
 import { CustomSelect } from "../ui/CustomSelect";
 
 function getTransferButtonTitle(
@@ -58,7 +60,13 @@ function getTransferButtonTitle(
 }
 
 export function SftpView({ active = true }: { active?: boolean }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const android = /Android/i.test(navigator.userAgent);
+  const ru = i18n.language.startsWith("ru");
+  const [localRoot, setLocalRoot] = useState<string>();
+  const [picking, setPicking] = useState(false);
+  const [pickerError, setPickerError] = useState<string | null>(null);
+  useEffect(() => { if (android) void api.getLocalHomeDir().then(setLocalRoot).catch(e => setPickerError(String(e))); }, [android]);
   const hosts = useHostStore((s) => s.hosts);
   const [nativeDropPane, setNativeDropPane] = useState<"left" | "right" | null>(null);
   const [editingFile, setEditingFile] = useState<{
@@ -319,6 +327,25 @@ export function SftpView({ active = true }: { active?: boolean }) {
   }, [initLocal]);
 
   const leftIsRemote = leftSourceType === "remote";
+  async function importAndroid() {
+    setPickerError(null); setPicking(true);
+    try {
+      const picked = await open({multiple:true, directory:false});
+      for (const uri of Array.isArray(picked) ? picked : picked ? [picked] : []) {
+        await invoke("android_import_sftp_file", {uri});
+      }
+      if (picked) await navigatePane("left", localRoot || await api.getLocalHomeDir());
+    } catch (e) { setPickerError(String(e)); } finally { setPicking(false); }
+  }
+  async function exportAndroid() {
+    const file = selectedLeftFiles[0];
+    if (!file || file.is_dir) return;
+    setPickerError(null); setPicking(true);
+    try {
+      const uri = await save({defaultPath:file.name});
+      if (uri) await invoke("android_export_sftp_file", {uri,path:file.path});
+    } catch (e) { setPickerError(String(e)); } finally { setPicking(false); }
+  }
   const rightIsRemote = true;
   const isCloudToCloud = leftIsRemote && Boolean(rightSessionId);
 
@@ -351,8 +378,8 @@ export function SftpView({ active = true }: { active?: boolean }) {
           options={[
             {
               value: "local",
-              label: `💻 ${t("sftp.localMachine")}`,
-              description: "(Local)",
+              label: android ? (ru ? "Файлы TermSH" : "TermSH files") : `💻 ${t("sftp.localMachine")}`,
+              description: android ? undefined : "(Local)",
             },
             ...hosts.map((h) => ({
               value: h.id,
@@ -426,12 +453,18 @@ export function SftpView({ active = true }: { active?: boolean }) {
         </div>
       )}
 
+      {android && !leftIsRemote && <div className="mb-2 flex flex-wrap gap-2">
+        <button type="button" disabled={picking || transferring || leftLoading} onClick={() => void importAndroid()} className="flex-1 rounded-lg border border-[var(--border)] bg-[var(--surface-high)] px-2 py-2 text-xs disabled:opacity-40">{ru ? "Добавить файлы" : "Add files"}</button>
+        <button type="button" disabled={picking || transferring || selectedLeftFiles.length !== 1 || selectedLeftFiles[0]?.is_dir} onClick={() => void exportAndroid()} className="flex-1 rounded-lg border border-[var(--border)] bg-[var(--surface-high)] px-2 py-2 text-xs disabled:opacity-40">{ru ? "Сохранить в телефон" : "Save to phone"}</button>
+      </div>}
+      {pickerError && <p role="alert" className="mb-2 text-xs text-[var(--danger)] break-words">{pickerError}</p>}
       {/* Dual Pane + Center Transfer Buttons */}
       <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-hidden md:flex-row">
         {/* Left Pane: Local or Remote 1 */}
         <FilePane
           headerLeft={leftHeaderSelector}
           path={leftPath}
+          rootPath={android && !leftIsRemote ? localRoot : undefined}
           entries={leftEntries}
           loading={leftLoading}
           selectedFiles={selectedLeftFiles}
