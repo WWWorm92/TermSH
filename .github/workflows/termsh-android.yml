@@ -1,4 +1,4 @@
-name: TermSH Android preview
+name: TermSH Android
 
 on:
   push:
@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: termsh-android-${{ github.ref }}
@@ -41,17 +41,81 @@ jobs:
         run: bun install --frozen-lockfile
       - name: Initialize Android Gradle project
         run: bun run tauri android init --ci --skip-targets-install
+      - name: Generate TermSH launcher icons
+        run: bun run tauri icon public/termsh.svg
+      - name: Check release signing configuration
+        id: signing
+        env:
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$KEYSTORE$STORE_PASSWORD$KEY_ALIAS$KEY_PASSWORD" ]]; then
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Android signing secrets are not configured; building a debug preview only."
+          else
+            test -n "$KEYSTORE" && test -n "$STORE_PASSWORD" && test -n "$KEY_ALIAS" && test -n "$KEY_PASSWORD"
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          fi
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: ./src-tauri -> target
           key: android-aarch64
           cache-on-failure: true
       - name: Compile ARM64 debug APK
+        if: steps.signing.outputs.enabled != 'true'
         run: bun run tauri android build --ci --debug --apk --target aarch64
       - name: Upload preview APK
+        if: steps.signing.outputs.enabled != 'true'
         uses: actions/upload-artifact@v4
         with:
           name: TermSH-Android-arm64-debug
           path: src-tauri/gen/android/app/build/outputs/apk/**/*.apk
           if-no-files-found: error
           retention-days: 14
+      - name: Compile ARM64 release APK
+        if: steps.signing.outputs.enabled == 'true'
+        run: bun run tauri android build --ci --apk --target aarch64
+      - name: Sign release APK
+        if: steps.signing.outputs.enabled == 'true'
+        env:
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          ks="$(mktemp)"
+          trap 'rm -f "$ks"' EXIT
+          printf '%s' "$KEYSTORE" | base64 -d > "$ks"
+          tools="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)"
+          apk="$(find src-tauri/gen/android/app/build/outputs/apk -type f -path '*/release/*.apk' -print -quit)"
+          test -f "$apk"
+          mkdir -p release
+          "$tools/zipalign" -P 16 -f 4 "$apk" "$RUNNER_TEMP/termsh-aligned.apk"
+          "$tools/apksigner" sign --ks "$ks" --ks-key-alias "$KEY_ALIAS" --ks-pass env:STORE_PASSWORD --key-pass env:KEY_PASSWORD --out release/TermSH-Android-arm64.apk "$RUNNER_TEMP/termsh-aligned.apk"
+          "$tools/apksigner" verify --verbose --print-certs release/TermSH-Android-arm64.apk
+          "$tools/aapt" dump badging release/TermSH-Android-arm64.apk | sed -n '1p'
+      - name: Upload signed APK
+        if: steps.signing.outputs.enabled == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: TermSH-Android-arm64-signed
+          path: release/TermSH-Android-arm64.apk
+          if-no-files-found: error
+      - name: Publish Android update
+        if: steps.signing.outputs.enabled == 'true' && github.ref == 'refs/heads/android'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          version="$(jq -er '.version' src-tauri/tauri.conf.json)"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          tag="android-v$version"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "Android version $version is already published; increment version to publish a new update."
+            exit 0
+          fi
+          gh release create "$tag" release/TermSH-Android-arm64.apk --target "$GITHUB_SHA" --title "TermSH Android $version" --notes "Signed ARM64 Android APK." --prerelease --latest=false
