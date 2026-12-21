@@ -6,6 +6,7 @@ import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import android.os.Environment
 import android.provider.OpenableColumns
 import android.provider.Settings
 import androidx.core.content.FileProvider
@@ -35,6 +36,39 @@ class CopyArgs {
 class TermshBridgePlugin(private val activity: Activity) : Plugin(activity) {
     private fun answer(invoke: Invoke, status: String) {
         invoke.resolve(JSObject().apply { put("status", status) })
+    }
+
+    @Command
+    @Suppress("DEPRECATION")
+    fun storageStatus(invoke: Invoke) {
+        try {
+            val status = when {
+                Build.VERSION.SDK_INT < 30 -> "unsupported"
+                Environment.isExternalStorageManager() -> "granted"
+                else -> "permission_required"
+            }
+            invoke.resolve(JSObject().apply {
+                put("status", status)
+                if (status == "granted") put("path", Environment.getExternalStorageDirectory().canonicalPath)
+            })
+        } catch (e: Exception) { invoke.reject(e.message ?: "Cannot inspect storage access") }
+    }
+
+    @Command
+    fun requestStorageAccess(invoke: Invoke) {
+        activity.runOnUiThread {
+            try {
+                if (Build.VERSION.SDK_INT < 30) { answer(invoke, "unsupported"); return@runOnUiThread }
+                if (Environment.isExternalStorageManager()) { answer(invoke, "granted"); return@runOnUiThread }
+                try {
+                    activity.startActivity(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                        Uri.parse("package:" + activity.packageName)))
+                } catch (_: android.content.ActivityNotFoundException) {
+                    activity.startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
+                }
+                answer(invoke, "permission_required")
+            } catch (e: Exception) { invoke.reject(e.message ?: "Cannot open Android storage settings") }
+        }
     }
 
     @Command
