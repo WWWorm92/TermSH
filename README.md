@@ -1,16 +1,16 @@
 <p align="center">
-  <img src="./logo.png" alt="Termimus Logo" width="120" height="120" />
+  <img src="./public/termsh.svg" alt="TermSH Logo" width="120" height="120" />
 </p>
 
-<h1 align="center">Termimus</h1>
+<h1 align="center">TermSH</h1>
 
 <p align="center">
-  <strong>The Local-First, Zero-Knowledge SSH Client & Server Management Suite</strong><br>
+  <strong>Your servers. Your control.</strong><br>
   A modern, self-hosted Termius alternative for Linux, macOS, and Windows · <strong>v0.10.0</strong>
 </p>
 
 <p align="center">
-  <a href="https://github.com/termimus/termimus-ssh/releases"><img src="https://img.shields.io/badge/release-v0.10.0-00d2b4.svg?style=flat&label=version" alt="Version v0.10.0" /></a>
+  <a href="https://github.com/WWWorm92/TermSH/releases"><img src="https://img.shields.io/badge/release-v0.10.0-00d2b4.svg?style=flat&label=version" alt="Version v0.10.0" /></a>
   <a href="https://ko-fi.com/termimus"><img src="https://img.shields.io/badge/Ko--fi-Support%20Project-FF5E5B?logo=ko-fi&logoColor=white" alt="Support on Ko-fi" /></a>
   <a href="https://github.com/termimus/termimus-ssh/blob/main/LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="License: MIT" /></a>
   <a href="https://github.com/termimus/termimus-ssh/pkgs/container/termimus-sync"><img src="https://img.shields.io/badge/docker-ghcr.io-blue?logo=docker" alt="Docker Image" /></a>
@@ -26,13 +26,15 @@
 
 ---
 
-## ⚡ What is Termimus?
+## ⚡ What is TermSH?
 
-**Termimus** is an open-source, desktop SSH manager and terminal suite designed for engineers, sysadmins, and DevOps teams who refuse to store production credentials in third-party proprietary clouds.
+**TermSH** is an open-source, desktop SSH manager and terminal suite designed for engineers, sysadmins, and DevOps teams who refuse to store production credentials in third-party proprietary clouds.
 
 Unlike SaaS alternatives that force cloud account registration, Termimus is **Local-First**: your database runs 100% offline via embedded SQLite, and your private keys and passwords never leave your machine unencrypted. When you need multi-device synchronization, Termimus connects to your own **Self-Hosted Go Sync Relay** using end-to-end zero-knowledge encryption — the server is a blind relay that cannot decrypt your data.
 
 ---
+
+TermSH is based on Termimus by Fadilah Riczky, distributed under the MIT license. The original copyright and license are retained in LICENSE.
 
 ## 📥 Download
 
