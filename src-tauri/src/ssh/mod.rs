@@ -1116,6 +1116,7 @@ impl SessionManager {
         let closed_event = format!("ssh-closed-{session_id}");
         let app_for_output = app.clone();
         let sid_for_output = session_id.clone();
+        let session_for_output = session.clone();
 
         // Worker task: stream server output to frontend & handle incoming commands (write & resize)
         tokio::spawn(async move {
@@ -1130,6 +1131,7 @@ impl SessionManager {
             let flush_delay = tokio::time::Duration::from_millis(8);
             let mut flush_deadline: Option<tokio::time::Instant> = None;
 
+            let mut exited = false;
             loop {
                 let sleep = async {
                     match flush_deadline {
@@ -1172,11 +1174,20 @@ impl SessionManager {
                                     }
                                 }
                             }
-                            Some(russh::ChannelMsg::Eof) | Some(russh::ChannelMsg::Close) | None => {
+                            Some(russh::ChannelMsg::ExitStatus { .. }) | Some(russh::ChannelMsg::ExitSignal { .. }) => {
+                                exited = true;
+                            }
+                            Some(russh::ChannelMsg::Eof) => {
+                                // EOF is a half-close; wait for exit status or channel close.
+                            }
+                            msg @ (Some(russh::ChannelMsg::Close) | None) => {
                                 if !pending.is_empty() {
                                     let _ = app_for_output.emit(&event_name, std::mem::take(&mut pending));
                                 }
-                                let _ = app_for_output.emit(&closed_event, sid_for_output.clone());
+                                let lost = !exited && (msg.is_none() || session_for_output.handle.is_closed());
+                                let _ = app_for_output.emit(&closed_event, serde_json::json!({
+                                    "session_id": sid_for_output, "lost": lost
+                                }));
                                 break;
                             }
                             _ => {}
