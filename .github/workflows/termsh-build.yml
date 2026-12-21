@@ -31,6 +31,8 @@ jobs:
         with:
           workspaces: src-tauri
       - run: bun install --frozen-lockfile
+      - name: Generate native TermSH icons
+        run: bun run tauri icon public/termsh.svg
       - run: bun run tauri build --bundles ${{ matrix.bundles }}
       - uses: actions/upload-artifact@v4
         with:
