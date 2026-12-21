@@ -158,7 +158,7 @@ pub fn run() {
             commands::ai_classify_command,
         ])
         .build(context)
-        .expect("error while building termimus application")
+        .expect("error while building TermSH application")
         .run(|app_handle, event| {
             // Best-effort graceful shutdown: send a proper SSH disconnect for
             // every live session before the process exits. Bounded by a timeout
