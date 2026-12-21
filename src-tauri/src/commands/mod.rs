@@ -7,7 +7,10 @@ use crate::tunnel::TunnelManager;
 use crate::vault::VaultManager;
 use crate::ai::AiClient;
 use chrono::Utc;
+#[cfg(not(target_os = "android"))]
 use keyring::Entry as KeyringEntry;
+#[cfg(target_os = "android")]
+use keyring_core::Entry as KeyringEntry;
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 use std::sync::Arc;
