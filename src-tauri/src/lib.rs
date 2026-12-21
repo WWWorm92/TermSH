@@ -2,6 +2,10 @@ pub mod ai;
 pub mod biometric;
 pub mod commands;
 pub mod db;
+#[cfg(not(mobile))]
+pub mod pty;
+#[cfg(mobile)]
+#[path = "pty/mobile.rs"]
 pub mod pty;
 pub mod sftp;
 pub mod ssh;
@@ -18,8 +22,10 @@ use std::sync::Arc;
 use tauri::Manager;
 use tunnel::TunnelManager;
 use vault::VaultManager;
+#[cfg(not(mobile))]
 use tauri_plugin_updater::UpdaterExt;
 
+#[cfg(not(mobile))]
 #[tauri::command]
 async fn install_signed_update(app: tauri::AppHandle) -> Result<(), String> {
     #[cfg(target_os = "linux")]
@@ -35,29 +41,52 @@ async fn install_signed_update(app: tauri::AppHandle) -> Result<(), String> {
 }
 
 
+#[cfg(mobile)]
+#[tauri::command]
+async fn install_signed_update() -> Result<(), String> {
+    Err("Install the Android update from the APK distribution channel.".into())
+}
+
+fn make_state(db: Database) -> AppState {
+    AppState {
+        db: Arc::new(db),
+        vault: Arc::new(VaultManager::new()),
+        ssh: Arc::new(SessionManager::new()),
+        sftp: Arc::new(SftpManager::new()),
+        tunnel: Arc::new(TunnelManager::new()),
+        pty: Arc::new(PtyManager::new()),
+        ai: Arc::new(ai::AiClient::new()),
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    let db = Arc::new(Database::new().expect("Failed to initialize SQLite database"));
-    let vault = Arc::new(VaultManager::new());
-    let ssh = Arc::new(SessionManager::new());
-    let sftp = Arc::new(SftpManager::new());
-    let tunnel = Arc::new(TunnelManager::new());
-    let pty = Arc::new(PtyManager::new());
-    let ai = Arc::new(ai::AiClient::new());
-
-    let state = AppState { db, vault, ssh, sftp, tunnel, pty, ai };
-
     let context = tauri::generate_context!();
-    let updater_configured = context.config().plugins.0.get("updater").map(|v| !v.is_null()).unwrap_or(false);
     let builder = tauri::Builder::default();
-    let builder = if updater_configured {
-        builder.plugin(tauri_plugin_updater::Builder::new().build())
-    } else { builder };
+    #[cfg(not(mobile))]
+    let builder = {
+        let updater_configured = context.config().plugins.0.get("updater").map(|v| !v.is_null()).unwrap_or(false);
+        let builder = if updater_configured {
+            builder.plugin(tauri_plugin_updater::Builder::new().build())
+        } else { builder };
+        builder.manage(make_state(Database::new().expect("Failed to initialize SQLite database")))
+    };
+    #[cfg(mobile)]
+    let builder = builder.setup(|app| {
+        let path = app.path().app_data_dir()?.join("termimus.db");
+        #[cfg(target_os = "android")]
+        {
+            // Never replace the Android Keystore with plaintext or a transient mock store.
+            let store = android_native_keyring_store::Store::new()?;
+            keyring_core::set_default_store(store);
+        }
+        app.manage(make_state(Database::open_path(path)?));
+        Ok(())
+    });
     builder
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_clipboard_manager::init())
-        .manage(state)
         .invoke_handler(tauri::generate_handler![
             install_signed_update,
             commands::vault_status,
