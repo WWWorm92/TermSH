@@ -10,6 +10,7 @@ export function RdpView({address, port, onClose}: Props) {
   const session = useRef<string | null>(null);
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
+  const [fingerprint, setFingerprint] = useState("");
   const [status, setStatus] = useState("Disconnected");
   const [busy, setBusy] = useState(false);
   const [ready, setReady] = useState(false);
@@ -37,7 +38,7 @@ export function RdpView({address, port, onClose}: Props) {
   async function connect() {
     const id = crypto.randomUUID(); session.current = id; setBusy(true); setStatus("Connecting…");
     const secret = password; setPassword("");
-    try { await invoke("rdp_open",{id,address,port,username,password:secret}); }
+    try { await invoke("rdp_open",{id,address,port,username,password:secret,fingerprint:fingerprint.trim() || null}); }
     catch(e) { session.current = null; setBusy(false); setStatus(String(e)); }
   }
   return <div className="flex h-full flex-col gap-2 p-2">
@@ -48,6 +49,7 @@ export function RdpView({address, port, onClose}: Props) {
     {!busy && <form className="flex flex-wrap gap-2" onSubmit={e=>{e.preventDefault();void connect();}}>
       <input aria-label="Username" placeholder="Username" value={username} onChange={e=>setUsername(e.target.value)} required/>
       <input aria-label="Password" placeholder="Password" type="password" value={password} onChange={e=>setPassword(e.target.value)}/>
+      <input aria-label="Trusted certificate SHA256" placeholder="Trusted certificate SHA256 (optional)" value={fingerprint} onChange={e=>setFingerprint(e.target.value)} title="Verify the fingerprint independently on the server before entering it."/>
       <button disabled={!ready}>Connect</button>
     </form>}
     <div className="min-h-0 flex-1 overflow-auto"><canvas ref={canvas} className="max-h-full max-w-full object-contain"/></div>
