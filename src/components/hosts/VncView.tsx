@@ -46,14 +46,14 @@ export function VncView({ address, port, onClose }: Props) {
       socket=s; transport.current=s;
       for (const bytes of pending.splice(0)) void s.write(bytes).catch(e => fail(String(e)));
     }).catch(e => fail(String(e)));
-    return () => { disposed=true; secret.current=""; transport.current=null; pressed.current.clear(); void socket?.close().catch(() => {}); };
+    return () => { disposed=true; transport.current=null; pressed.current.clear(); void socket?.close().catch(() => {}); };
   },[address,port,attempt]);
   return <div className="flex h-full min-h-0 flex-col gap-2 p-2 bg-[var(--canvas)]">
     <div className="flex flex-wrap items-center gap-2 text-xs">
       <span>{address}:{port} · {status}</span>
-      <form className="flex gap-2" onSubmit={e=>{e.preventDefault(); secret.current=password; setPassword(""); setAttempt(n=>n+1);}}>
+      <form className="flex gap-2" onSubmit={e=>{e.preventDefault(); if (status === "Connecting…" || status === "Connected") return; secret.current=password; setPassword(""); setAttempt(n=>n+1);}}>
         <input type="password" autoComplete="off" value={password} onChange={e=>setPassword(e.target.value)} placeholder="VNC password" className="rounded border border-[var(--border)] bg-[var(--surface-container)] p-1"/>
-        <button type="submit">Connect</button>
+        <button type="submit" disabled={status === "Connecting…" || status === "Connected"}>Connect</button>
       </form>
       <button onClick={onClose}>Close</button>
     </div>
@@ -64,6 +64,7 @@ export function VncView({ address, port, onClose }: Props) {
         onPointerMove={e=>{const r=e.currentTarget.getBoundingClientRect();send(pointerEvent((e.clientX-r.left)*e.currentTarget.width/r.width,(e.clientY-r.top)*e.currentTarget.height/r.height,e.pointerType==="touch"?(e.buttons?1:0):(e.buttons&1)|((e.buttons&4)>>1)|((e.buttons&2)<<1)));}}
         onPointerUp={e=>{const r=e.currentTarget.getBoundingClientRect();send(pointerEvent((e.clientX-r.left)*e.currentTarget.width/r.width,(e.clientY-r.top)*e.currentTarget.height/r.height,0));}}
         onPointerCancel={()=>send(pointerEvent(0,0,0))}
+        onWheel={e=>{const r=e.currentTarget.getBoundingClientRect();const x=(e.clientX-r.left)*e.currentTarget.width/r.width,y=(e.clientY-r.top)*e.currentTarget.height/r.height;send(pointerEvent(x,y,e.deltaY<0?8:16));send(pointerEvent(x,y,0));}}
         onKeyDown={e=>{const k=keysym(e.key);if(k){e.preventDefault();pressed.current.set(e.code,k);send(keyEvent(k,true));}}}
         onKeyUp={e=>{const k=pressed.current.get(e.code);if(k){e.preventDefault();pressed.current.delete(e.code);send(keyEvent(k,false));}}}
         onBlur={()=>{for(const k of pressed.current.values())send(keyEvent(k,false));pressed.current.clear();}}
