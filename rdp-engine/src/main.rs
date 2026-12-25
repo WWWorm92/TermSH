@@ -45,7 +45,30 @@ fn connect(req: Request) -> Result<()> {
     let mut network = sspi::network_client::reqwest_network_client::ReqwestNetworkClient;
     let result = ironrdp_blocking::connect_finalize(upgraded, connector, &mut framed, &mut network, req.host.into(), key, None)?;
     println!("{}", serde_json::json!({"event":"connected","width":result.desktop_size.width,"height":result.desktop_size.height}));
-    Ok(())
+    use ironrdp::session::{ActiveStageBuilder, ActiveStageOutput, image::DecodedImage};
+    let mut image = DecodedImage::new(ironrdp::graphics::image_processing::PixelFormat::RgbA32, result.desktop_size.width, result.desktop_size.height);
+    let mut stage = ActiveStageBuilder {
+        static_channels: result.static_channels, user_channel_id: result.user_channel_id,
+        io_channel_id: result.io_channel_id, message_channel_id: result.message_channel_id,
+        share_id: result.share_id, compression_type: result.compression_type,
+        enable_server_pointer: result.enable_server_pointer, pointer_software_rendering: result.pointer_software_rendering,
+    }.build();
+    loop {
+        let (action, payload) = framed.read_pdu()?;
+        for output in stage.process(&mut image, action, &payload)? {
+            match output {
+                ActiveStageOutput::ResponseFrame(frame) => framed.write_all(&frame)?,
+                ActiveStageOutput::GraphicsUpdate(_) => {
+                    let mut out = io::stdout().lock();
+                    writeln!(out, "{}", serde_json::json!({"event":"frame","width":image.width(),"height":image.height(),"bytes":image.data().len()}))?;
+                    out.write_all(image.data())?;
+                    out.flush()?;
+                }
+                ActiveStageOutput::Terminate(_) => return Ok(()),
+                _ => {}
+            }
+        }
+    }
 }
 
 fn main() {
