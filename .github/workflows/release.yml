@@ -2,6 +2,8 @@ name: Build and Release Desktop App
 
 on:
   push:
+    branches: [main]
+    paths: ['.github/workflows/release.yml']
     tags:
       - 'v*.*.*'
   workflow_dispatch:
@@ -17,8 +19,6 @@ jobs:
         include:
           - platform: 'ubuntu-22.04'
             args: '--bundles deb,appimage'
-          - platform: 'macos-latest'
-            args: '--target universal-apple-darwin'
           - platform: 'windows-latest'
             args: '--bundles msi,nsis'
 
@@ -30,6 +30,7 @@ jobs:
 
       - name: Install Linux system dependencies
         if: matrix.platform == 'ubuntu-22.04'
+        timeout-minutes: 30
         run: |
           sudo apt-get update
           sudo apt-get install -y \
@@ -44,8 +45,6 @@ jobs:
 
       - name: Set up Rust (stable)
         uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: ${{ matrix.platform == 'macos-latest' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
 
       - name: Cache Rust build artifacts
         uses: Swatinem/rust-cache@v2
@@ -55,14 +54,30 @@ jobs:
       - name: Install frontend dependencies
         run: bun install
 
+      - name: Read version
+        id: version
+        shell: bash
+        run: echo "tag=v$(bun -p 'require(\"./package.json\").version')" >> "$GITHUB_OUTPUT"
+
       - name: Build & Publish Tauri App
         uses: tauri-apps/tauri-action@v1
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
-          tagName: ${{ github.ref_name }}
-          releaseName: 'Termimus ${{ github.ref_name }}'
-          releaseBody: 'See the CHANGELOG or commit history for details on this release. Installers for Linux (.deb, .AppImage), macOS (.dmg, universal binary), and Windows (.msi, .exe) are attached below.'
+          tagName: ${{ steps.version.outputs.tag }}
+          releaseName: 'TermSH ${{ steps.version.outputs.tag }}'
+          releaseBody: 'See the CHANGELOG or commit history for details on this release. Installers for Linux (.deb, .AppImage) and Windows (.msi, .exe) are attached below.'
           releaseDraft: true
           prerelease: false
           args: ${{ matrix.args }}
+
+  publish:
+    needs: release
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      - name: Publish completed desktop release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release edit "v$(bun -p 'require("./package.json").version')" --draft=false
