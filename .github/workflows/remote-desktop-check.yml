@@ -23,3 +23,5 @@ jobs:
       - run: bun install --frozen-lockfile
       - run: bun run build
       - run: cargo check --manifest-path src-tauri/Cargo.toml
+      - name: Check isolated RDP engine
+        run: cargo check --manifest-path rdp-engine/Cargo.toml
