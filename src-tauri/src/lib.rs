@@ -40,6 +40,37 @@ async fn probe_remote_ports(address: String, ports: Vec<u16>) -> Result<Vec<(u16
     Ok(results)
 }
 
+// Identify common remote desktop protocols without sending credentials.
+#[tauri::command]
+async fn identify_remote_desktop(address: String, port: u16, protocol: String) -> Result<bool, String> {
+    use tokio::{io::{AsyncReadExt, AsyncWriteExt}, net::TcpStream, time::timeout};
+    use std::time::Duration;
+    if address.trim().is_empty() || port == 0 || !matches!(protocol.as_str(), "vnc" | "rdp") {
+        return Err("Invalid endpoint or protocol".into());
+    }
+    let address = address.trim().trim_start_matches('[').trim_end_matches(']');
+    let result = timeout(Duration::from_secs(3), async {
+        let mut stream = TcpStream::connect((address, port)).await?;
+        if protocol == "vnc" {
+            let mut banner = [0u8; 12];
+            stream.read_exact(&mut banner).await?;
+            return Ok::<bool, std::io::Error>(banner.starts_with(b"RFB ") && banner[7] == b'.' && banner[11] == b'\n' && banner[4..7].iter().chain(banner[8..11].iter()).all(|b| b.is_ascii_digit()));
+        }
+        // TPKT / X.224 connection request with TLS and CredSSP negotiation.
+        stream.write_all(&[3,0,0,19,14,0xe0,0,0,0,0,0,1,0,8,0,3,0,0,0]).await?;
+        let mut header = [0u8; 4];
+        stream.read_exact(&mut header).await?;
+        let len = u16::from_be_bytes([header[2], header[3]]) as usize;
+        if header[0] != 3 || header[1] != 0 || !(11..=4096).contains(&len) {
+            return Ok(false);
+        }
+        let mut body = vec![0u8; len - 4];
+        stream.read_exact(&mut body).await?;
+        Ok(body[1] == 0xd0)
+    }).await;
+    Ok(matches!(result, Ok(Ok(true))))
+}
+
 #[tauri::command]
 async fn install_signed_update(app: tauri::AppHandle) -> Result<(), String> {
     #[cfg(target_os = "linux")]
@@ -81,6 +112,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             install_signed_update,
             probe_remote_ports,
+            identify_remote_desktop,
             commands::vault_status,
             commands::vault_setup,
             commands::vault_auto_setup,
