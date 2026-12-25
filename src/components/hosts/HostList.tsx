@@ -114,6 +114,7 @@ export function HostList({ onOpenTerminal, onOpenSftp, onOpenTunnels }: HostList
   } | null>(null);
 
   const remotePorts = useHostStore(s => s.remotePorts);
+  const remoteProtocols = useHostStore(s => s.remoteProtocols);
   const probeHost = useHostStore(s => s.probeHost);
   const [copyToast, setCopyToast] = useState<string | null>(null);
 
@@ -788,13 +789,15 @@ export function HostList({ onOpenTerminal, onOpenSftp, onOpenTunnels }: HostList
           {contextMenu.type === "host" && contextMenu.host ? (
             <>
               <div className="px-2.5 py-1 text-[10px] text-[var(--text-muted)]">
-                TCP reachability (not protocol verification)
+                Service discovery · RDP/VNC handshake
               </div>
               <div className="flex flex-wrap gap-1 px-2.5 py-1">
                 {([["SSH", contextMenu.host.port || 22], ["RDP", 3389], ["RDP", 3390], ["VNC", 5900], ["HTTP", 80], ["HTTPS", 443]] as const).map(([label, port]) => {
                   const status = remotePorts[contextMenu.host!.id]?.[port];
-                  return <span key={label + port} className="flex items-center gap-1 rounded border border-[var(--border)] px-1">
-                    <span className={`h-1.5 w-1.5 rounded-full ${status === undefined ? "bg-gray-400" : status ? "bg-emerald-400" : "bg-rose-500"}`} />
+                  const desktop = label === "RDP" || label === "VNC";
+                  const verified = remoteProtocols[contextMenu.host!.id]?.[port];
+                  return <span key={label + port} title={desktop ? (verified === true ? "Protocol detected" : status === true ? "TCP open; protocol not confirmed" : "Endpoint not reachable or unchecked") : "TCP reachability only"} className="flex items-center gap-1 rounded border border-[var(--border)] px-1">
+                    <span className={`h-1.5 w-1.5 rounded-full ${status === undefined ? "bg-gray-400" : !status ? "bg-rose-500" : desktop && verified !== true ? "bg-amber-400" : "bg-emerald-400"}`} />
                     {label}:{port}
                   </span>;
                 })}
