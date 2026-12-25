@@ -560,11 +560,12 @@ function bindTerminalShortcuts(
     // Copy: Ctrl+Shift+C (Linux/Win), Ctrl+Insert, or Cmd+C (Mac with selection)
     if (
       (isMac && modKey && !event.shiftKey && event.key.toLowerCase() === "c" && term.hasSelection()) ||
-      (!isMac && event.ctrlKey && event.shiftKey && event.key.toLowerCase() === "c") ||
+      (!isMac && event.ctrlKey && event.shiftKey && !event.altKey && !event.metaKey && (event.code === "KeyC" || event.key.toLowerCase() === "c")) ||
       (!isMac && event.ctrlKey && event.key === "Insert")
     ) {
       event.preventDefault();
-      handleCopyFromTerminal(term, onCopyNotify);
+      event.stopPropagation();
+      void handleCopyFromTerminal(term, onCopyNotify);
       return false;
     }
 
