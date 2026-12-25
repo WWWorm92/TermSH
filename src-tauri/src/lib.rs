@@ -76,7 +76,7 @@ async fn identify_remote_desktop(address: String, port: u16, protocol: String) -
 struct RdpProcesses(tokio::sync::Mutex<std::collections::HashMap<String, tokio::sync::oneshot::Sender<()>>>);
 
 #[tauri::command]
-async fn rdp_open(app: tauri::AppHandle, state: tauri::State<'_, RdpProcesses>, id: String, address: String, port: u16, username: String, password: String) -> Result<(), String> {
+async fn rdp_open(app: tauri::AppHandle, state: tauri::State<'_, RdpProcesses>, id: String, address: String, port: u16, username: String, password: String, fingerprint: Option<String>) -> Result<(), String> {
     use tauri::Emitter;
     use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt};
     use std::process::Stdio;
@@ -88,7 +88,7 @@ async fn rdp_open(app: tauri::AppHandle, state: tauri::State<'_, RdpProcesses>, 
     let mut child = tokio::process::Command::new(exe).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).kill_on_drop(true).spawn().map_err(|e| e.to_string())?;
     let mut input = child.stdin.take().ok_or("Missing stdin")?;
     let output = child.stdout.take().ok_or("Missing stdout")?;
-    let request = serde_json::json!({"host":address,"port":port,"username":username,"password":password});
+    let request = serde_json::json!({"host":address,"port":port,"username":username,"password":password,"fingerprint":fingerprint});
     input.write_all(format!("{}\n", request).as_bytes()).await.map_err(|e| e.to_string())?;
     drop(input);
     let (cancel, cancelled) = tokio::sync::oneshot::channel();
