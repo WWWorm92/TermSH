@@ -1,9 +1,15 @@
 import { create } from "zustand";
+import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { api, Host, HostInput, Folder } from "../lib/api";
 
+const probeGeneration = new Map<string, number>();
+
 interface HostState {
   hosts: Host[];
+  remotePorts: Record<string, Record<number, boolean>>;
+  remoteProtocols: Record<string, Record<number, boolean>>;
+  probeHost: (host: Host) => Promise<void>;
   folders: Folder[];
   isLoading: boolean;
   selectedTag: string | null;
@@ -40,6 +46,23 @@ interface HostState {
 
 export const useHostStore = create<HostState>((set, get) => ({
   hosts: [],
+  remotePorts: {},
+  remoteProtocols: {},
+  probeHost: async (host) => {
+    const generation = (probeGeneration.get(host.id) ?? 0) + 1;
+    probeGeneration.set(host.id, generation);
+    const current = (state: HostState) => probeGeneration.get(host.id) === generation && state.hosts.some(h => h.id === host.id && h.address === host.address && h.port === host.port);
+    set(state => ({ remotePorts: { ...state.remotePorts, [host.id]: {} }, remoteProtocols: { ...state.remoteProtocols, [host.id]: {} } }));
+    try {
+      const ports = [...new Set([host.port, 22, 3389, 3390, 5900, 80, 443])].filter(p => Number.isInteger(p) && p > 0 && p <= 65535);
+      const results = await invoke<[number, boolean][]>("probe_remote_ports", { address: host.address, ports });
+      set(state => current(state) ? { remotePorts: { ...state.remotePorts, [host.id]: Object.fromEntries(results) } } : state);
+      await Promise.all(results.filter(([port, open]) => open && [3389, 3390, 5900].includes(port)).map(async ([port]) => {
+        const verified = await invoke<boolean>("identify_remote_desktop", { address: host.address, port, protocol: port === 5900 ? "vnc" : "rdp" });
+        set(state => current(state) ? { remoteProtocols: { ...state.remoteProtocols, [host.id]: { ...state.remoteProtocols[host.id], [port]: verified } } } : state);
+      }));
+    } catch (e) { console.warn("Endpoint discovery failed", e); }
+  },
   folders: [],
   isLoading: false,
   selectedTag: null,
@@ -80,6 +103,7 @@ export const useHostStore = create<HostState>((set, get) => ({
   saveHost: async (input: HostInput, hostId?: string) => {
     const saved = await api.saveHost(input, hostId);
     await get().refresh();
+    void get().probeHost(saved);
     import("./useSyncStore").then((m) => m.useSyncStore.getState().triggerAutoPush()).catch(() => {});
     return saved;
   },

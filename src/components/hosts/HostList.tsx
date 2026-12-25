@@ -41,11 +41,12 @@ const PING_INTERVAL_MS = 60000;
 
 interface HostListProps {
   onOpenTerminal?: () => void;
+  onOpenVnc?: (address: string, port: number) => void;
   onOpenSftp: () => void;
   onOpenTunnels: () => void;
 }
 
-export function HostList({ onOpenTerminal, onOpenSftp, onOpenTunnels }: HostListProps) {
+export function HostList({ onOpenTerminal, onOpenSftp, onOpenTunnels, onOpenVnc }: HostListProps) {
   const { t } = useTranslation();
   const {
     hosts,
@@ -113,6 +114,9 @@ export function HostList({ onOpenTerminal, onOpenSftp, onOpenTunnels }: HostList
     folder?: Folder;
   } | null>(null);
 
+  const remotePorts = useHostStore(s => s.remotePorts);
+  const remoteProtocols = useHostStore(s => s.remoteProtocols);
+  const probeHost = useHostStore(s => s.probeHost);
   const [copyToast, setCopyToast] = useState<string | null>(null);
 
   const showCopyToast = useCallback((msg: string) => {
@@ -126,9 +130,10 @@ export function HostList({ onOpenTerminal, onOpenSftp, onOpenTunnels }: HostList
     e.preventDefault();
     e.stopPropagation();
     const x = Math.min(e.clientX, window.innerWidth - 220);
-    const y = Math.min(e.clientY, window.innerHeight - 380);
+    const y = Math.min(e.clientY, Math.max(0, window.innerHeight - 500));
     setContextMenu({ x, y, type: "host", host });
-  }, []);
+    void probeHost(host);
+  }, [probeHost]);
 
   const handleFolderContextMenu = useCallback((e: React.MouseEvent, folder: Folder) => {
     e.preventDefault();
@@ -777,13 +782,34 @@ export function HostList({ onOpenTerminal, onOpenSftp, onOpenTunnels }: HostList
       {/* Right-Click Context Menu */}
       {contextMenu && (
         <div
-          className="fixed z-50 min-w-[210px] rounded-xl border border-[var(--border)] bg-[var(--surface-high)]/95 p-1 text-xs text-[var(--text-primary)] shadow-2xl backdrop-blur-md select-none animate-in fade-in zoom-in-95 duration-75"
+          className="fixed z-50 min-w-[210px] max-w-[240px] max-h-[90vh] overflow-y-auto rounded-xl border border-[var(--border)] bg-[var(--surface-high)]/95 p-1 text-xs text-[var(--text-primary)] shadow-2xl backdrop-blur-md select-none animate-in fade-in zoom-in-95 duration-75"
           style={{ left: `${contextMenu.x}px`, top: `${contextMenu.y}px` }}
           onPointerDown={(e) => e.stopPropagation()}
           onMouseDown={(e) => e.stopPropagation()}
         >
           {contextMenu.type === "host" && contextMenu.host ? (
             <>
+              <div className="px-2.5 py-1 text-[10px] text-[var(--text-muted)]">
+                Service discovery · RDP/VNC handshake
+              </div>
+              <div className="flex flex-wrap gap-1 px-2.5 py-1">
+                {([["SSH", contextMenu.host.port || 22], ["RDP", 3389], ["RDP", 3390], ["VNC", 5900], ["HTTP", 80], ["HTTPS", 443]] as const).map(([label, port]) => {
+                  const status = remotePorts[contextMenu.host!.id]?.[port];
+                  const desktop = label === "RDP" || label === "VNC";
+                  const verified = remoteProtocols[contextMenu.host!.id]?.[port];
+                  return <span key={label + port} title={desktop ? (verified === true ? "Protocol detected" : status === true ? "TCP open; protocol not confirmed" : "Endpoint not reachable or unchecked") : "TCP reachability only"} className="flex items-center gap-1 rounded border border-[var(--border)] px-1">
+                    <span className={`h-1.5 w-1.5 rounded-full ${status === undefined ? "bg-gray-400" : !status ? "bg-rose-500" : desktop && verified !== true ? "bg-amber-400" : "bg-emerald-400"}`} />
+                    {label}:{port}
+                  </span>;
+                })}
+              </div>
+              <button onClick={() => void probeHost(contextMenu.host!)} className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 hover:bg-[var(--surface-container)] cursor-pointer">
+                <RefreshCw size={13} /> Refresh TCP status
+              </button>
+              <div className="my-1 h-px bg-[var(--border)]" />
+              <button onClick={() => { onOpenVnc?.(contextMenu.host!.address, 5900); setContextMenu(null); }} className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 hover:bg-[var(--surface-container)]">
+                Connect VNC
+              </button>
               {/* Connect SSH (New Tab) */}
               <button
                 onClick={() => {

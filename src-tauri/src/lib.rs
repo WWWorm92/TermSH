@@ -20,6 +20,128 @@ use tunnel::TunnelManager;
 use vault::VaultManager;
 use tauri_plugin_updater::UpdaterExt;
 
+
+// Probe only explicitly configured host endpoints. TCP reachability is not authentication.
+#[tauri::command]
+async fn probe_remote_ports(address: String, ports: Vec<u16>) -> Result<Vec<(u16, bool)>, String> {
+    use std::time::Duration;
+    use tokio::{net::TcpStream, time::timeout};
+    if address.trim().is_empty() || ports.len() > 16 || ports.contains(&0) {
+        return Err("Invalid host or ports".into());
+    }
+    let address = address.trim().trim_start_matches('[').trim_end_matches(']').to_owned();
+    let results = futures_util::future::join_all(ports.into_iter().map(|port| {
+        let address = address.clone();
+        async move {
+            let reachable = matches!(timeout(Duration::from_secs(2), TcpStream::connect((address.as_str(), port))).await, Ok(Ok(_)));
+            (port, reachable)
+        }
+    })).await;
+    Ok(results)
+}
+
+// Identify common remote desktop protocols without sending credentials.
+#[tauri::command]
+async fn identify_remote_desktop(address: String, port: u16, protocol: String) -> Result<bool, String> {
+    use tokio::{io::{AsyncReadExt, AsyncWriteExt}, net::TcpStream, time::timeout};
+    use std::time::Duration;
+    if address.trim().is_empty() || port == 0 || !matches!(protocol.as_str(), "vnc" | "rdp") {
+        return Err("Invalid endpoint or protocol".into());
+    }
+    let address = address.trim().trim_start_matches('[').trim_end_matches(']');
+    let result = timeout(Duration::from_secs(3), async {
+        let mut stream = TcpStream::connect((address, port)).await?;
+        if protocol == "vnc" {
+            let mut banner = [0u8; 12];
+            stream.read_exact(&mut banner).await?;
+            return Ok::<bool, std::io::Error>(banner.starts_with(b"RFB ") && banner[7] == b'.' && banner[11] == b'\n' && banner[4..7].iter().chain(banner[8..11].iter()).all(|b| b.is_ascii_digit()));
+        }
+        // TPKT / X.224 connection request with TLS and CredSSP negotiation.
+        stream.write_all(&[3,0,0,19,14,0xe0,0,0,0,0,0,1,0,8,0,3,0,0,0]).await?;
+        let mut header = [0u8; 4];
+        stream.read_exact(&mut header).await?;
+        let len = u16::from_be_bytes([header[2], header[3]]) as usize;
+        if header[0] != 3 || header[1] != 0 || !(11..=4096).contains(&len) {
+            return Ok(false);
+        }
+        let mut body = vec![0u8; len - 4];
+        stream.read_exact(&mut body).await?;
+        Ok(body[1] == 0xd0)
+    }).await;
+    Ok(matches!(result, Ok(Ok(true))))
+}
+
+// VNC transport: raw TCP through Tauri IPC, usable from desktop and mobile WebViews.
+type VncSocket = std::sync::Arc<tokio::sync::Mutex<tokio::net::tcp::OwnedWriteHalf>>;
+#[derive(Default)]
+struct VncTransport(tokio::sync::Mutex<std::collections::HashMap<String, VncSocket>>);
+
+#[tauri::command]
+async fn vnc_transport_open(app: tauri::AppHandle, state: tauri::State<'_, VncTransport>, address: String, port: u16, id: String) -> Result<String, String> {
+    use tauri::Emitter;
+    use tokio::io::AsyncReadExt;
+    if port == 0 || address.trim().is_empty() { return Err("Invalid endpoint".into()); }
+    let stream = tokio::time::timeout(std::time::Duration::from_secs(8), tokio::net::TcpStream::connect((address.trim().trim_start_matches('[').trim_end_matches(']'), port))).await.map_err(|_| "Connection timed out".to_string())?.map_err(|e| e.to_string())?;
+    let (mut reader, writer) = stream.into_split();
+    uuid::Uuid::parse_str(&id).map_err(|_| "Invalid session ID".to_string())?;
+    {
+        let mut sessions = state.0.lock().await;
+        if sessions.contains_key(&id) || sessions.len() >= 16 { return Err("Duplicate session or session limit reached".into()); }
+        sessions.insert(id.clone(), std::sync::Arc::new(tokio::sync::Mutex::new(writer)));
+    }
+    let session = id.clone();
+    tauri::async_runtime::spawn(async move {
+        let mut buf = vec![0u8; 32768];
+        loop {
+            match reader.read(&mut buf).await {
+                Ok(n) if n > 0 => { if app.emit("vnc-transport-data", serde_json::json!({"id":session,"data": &buf[..n]})).is_err() { break; } }
+                _ => break,
+            }
+        }
+        app.state::<VncTransport>().0.lock().await.remove(&session);
+        let _ = app.emit("vnc-transport-closed", &session);
+    });
+    Ok(id)
+}
+
+#[tauri::command]
+async fn vnc_transport_write(state: tauri::State<'_, VncTransport>, id: String, data: Vec<u8>) -> Result<(), String> {
+    use tokio::io::AsyncWriteExt;
+    if data.len() > 1048576 { return Err("Frame too large".into()); }
+    let writer = state.0.lock().await.get(&id).cloned().ok_or("Session closed")?;
+    let result = writer.lock().await.write_all(&data).await.map_err(|e| e.to_string());
+    result
+}
+
+#[tauri::command]
+async fn vnc_transport_close(state: tauri::State<'_, VncTransport>, id: String) -> Result<(), String> {
+    use tokio::io::AsyncWriteExt;
+    let writer = state.0.lock().await.remove(&id);
+    if let Some(writer) = writer { let _ = writer.lock().await.shutdown().await; }
+    Ok(())
+}
+
+// Legacy RFB VNC authentication uses DES with bit-reversed password bytes.
+#[tauri::command]
+fn vnc_auth_response(password: String, challenge: Vec<u8>) -> Result<Vec<u8>, String> {
+    use des::cipher::{BlockEncrypt, KeyInit};
+    use zeroize::Zeroizing;
+    let password = Zeroizing::new(password);
+    if challenge.len() != 16 { return Err("Invalid VNC challenge".into()); }
+    let mut key = Zeroizing::new([0u8; 8]);
+    for (dst, src) in key.iter_mut().zip(password.as_bytes().iter()) {
+        *dst = src.reverse_bits();
+    }
+    let cipher = des::Des::new_from_slice(&key[..]).map_err(|e| e.to_string())?;
+    let mut response = challenge;
+    for chunk in response.chunks_exact_mut(8) {
+        let mut block = des::cipher::Block::<des::Des>::clone_from_slice(chunk);
+        cipher.encrypt_block(&mut block);
+        chunk.copy_from_slice(&block);
+    }
+    Ok(response)
+}
+
 #[tauri::command]
 async fn install_signed_update(app: tauri::AppHandle) -> Result<(), String> {
     #[cfg(target_os = "linux")]
@@ -58,8 +180,15 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_clipboard_manager::init())
         .manage(state)
+        .manage(VncTransport::default())
         .invoke_handler(tauri::generate_handler![
             install_signed_update,
+            probe_remote_ports,
+            identify_remote_desktop,
+            vnc_transport_open,
+            vnc_transport_write,
+            vnc_transport_close,
+            vnc_auth_response,
             commands::vault_status,
             commands::vault_setup,
             commands::vault_auto_setup,
