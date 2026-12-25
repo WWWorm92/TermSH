@@ -1,7 +1,7 @@
 name: Remote desktop checks
 on:
   push:
-    branches: [feature/remote-desktop]
+    branches: [feature/remote-desktop, feature/rdp]
   workflow_dispatch:
 permissions:
   contents: read
@@ -23,13 +23,3 @@ jobs:
       - run: bun install --frozen-lockfile
       - run: bun run build
       - run: cargo check --manifest-path src-tauri/Cargo.toml
-      - name: Build test installers
-        run: bun run tauri build --debug --bundles ${{ runner.os == 'Windows' && 'nsis' || 'deb' }}
-      - uses: actions/upload-artifact@v4
-        with:
-          name: TermSH-VNC-${{ runner.os }}
-          path: |
-            src-tauri/target/debug/bundle/nsis/*.exe
-            src-tauri/target/debug/bundle/deb/*.deb
-          if-no-files-found: error
-          retention-days: 7
