@@ -1,0 +1,7 @@
+[package]
+name = "termsh-rdp-engine"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+ironrdp = { version = "=0.17.0", features = ["connector", "session", "graphics"] }
