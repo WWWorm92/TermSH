@@ -41,11 +41,12 @@ const PING_INTERVAL_MS = 60000;
 
 interface HostListProps {
   onOpenTerminal?: () => void;
+  onOpenVnc?: (address: string, port: number) => void;
   onOpenSftp: () => void;
   onOpenTunnels: () => void;
 }
 
-export function HostList({ onOpenTerminal, onOpenSftp, onOpenTunnels }: HostListProps) {
+export function HostList({ onOpenTerminal, onOpenSftp, onOpenTunnels, onOpenVnc }: HostListProps) {
   const { t } = useTranslation();
   const {
     hosts,
@@ -806,6 +807,9 @@ export function HostList({ onOpenTerminal, onOpenSftp, onOpenTunnels }: HostList
                 <RefreshCw size={13} /> Refresh TCP status
               </button>
               <div className="my-1 h-px bg-[var(--border)]" />
+              <button onClick={() => { onOpenVnc?.(contextMenu.host!.address, 5900); setContextMenu(null); }} className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 hover:bg-[var(--surface-container)]">
+                Connect VNC
+              </button>
               {/* Connect SSH (New Tab) */}
               <button
                 onClick={() => {
