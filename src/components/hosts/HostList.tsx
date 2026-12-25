@@ -41,12 +41,13 @@ const PING_INTERVAL_MS = 60000;
 
 interface HostListProps {
   onOpenTerminal?: () => void;
+  onOpenRdp?: (address: string, port: number) => void;
   onOpenVnc?: (address: string, port: number) => void;
   onOpenSftp: () => void;
   onOpenTunnels: () => void;
 }
 
-export function HostList({ onOpenTerminal, onOpenSftp, onOpenTunnels, onOpenVnc }: HostListProps) {
+export function HostList({ onOpenTerminal, onOpenSftp, onOpenTunnels, onOpenVnc, onOpenRdp }: HostListProps) {
   const { t } = useTranslation();
   const {
     hosts,
@@ -810,6 +811,9 @@ export function HostList({ onOpenTerminal, onOpenSftp, onOpenTunnels, onOpenVnc 
               <button onClick={() => { onOpenVnc?.(contextMenu.host!.address, 5900); setContextMenu(null); }} className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 hover:bg-[var(--surface-container)]">
                 Connect VNC
               </button>
+              {onOpenRdp && [3389, 3390].map(port => <button key={port} onClick={() => { onOpenRdp(contextMenu.host!.address, port); setContextMenu(null); }} className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 hover:bg-[var(--surface-container)]">
+                Connect RDP · {port}
+              </button>)}
               {/* Connect SSH (New Tab) */}
               <button
                 onClick={() => {
