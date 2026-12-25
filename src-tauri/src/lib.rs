@@ -72,6 +72,62 @@ async fn identify_remote_desktop(address: String, port: u16, protocol: String) -
 }
 
 // VNC transport: raw TCP through Tauri IPC, usable from desktop and mobile WebViews.
+#[derive(Default)]
+struct RdpProcesses(tokio::sync::Mutex<std::collections::HashMap<String, tokio::sync::oneshot::Sender<()>>>);
+
+#[tauri::command]
+async fn rdp_open(app: tauri::AppHandle, state: tauri::State<'_, RdpProcesses>, id: String, address: String, port: u16, username: String, password: String) -> Result<(), String> {
+    use tauri::Emitter;
+    use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt};
+    use std::process::Stdio;
+    if cfg!(target_os = "android") { return Err("RDP engine is not packaged for Android yet".into()); }
+    if uuid::Uuid::parse_str(&id).is_err() || port == 0 { return Err("Invalid session".into()); }
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?.with_file_name(if cfg!(windows) { "termsh-rdp-engine.exe" } else { "termsh-rdp-engine" });
+    let mut sessions = state.0.lock().await;
+    if sessions.len() >= 8 || sessions.contains_key(&id) { return Err("Session limit or duplicate".into()); }
+    let mut child = tokio::process::Command::new(exe).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).kill_on_drop(true).spawn().map_err(|e| e.to_string())?;
+    let mut input = child.stdin.take().ok_or("Missing stdin")?;
+    let output = child.stdout.take().ok_or("Missing stdout")?;
+    let request = serde_json::json!({"host":address,"port":port,"username":username,"password":password});
+    input.write_all(format!("{}\n", request).as_bytes()).await.map_err(|e| e.to_string())?;
+    drop(input);
+    let (cancel, cancelled) = tokio::sync::oneshot::channel();
+    sessions.insert(id.clone(), cancel);
+    drop(sessions);
+    tauri::async_runtime::spawn(async move {
+        let mut reader = tokio::io::BufReader::new(output);
+        let work = async {
+            loop {
+                let mut line = String::new();
+                if reader.read_line(&mut line).await? == 0 { break; }
+                let mut event: serde_json::Value = serde_json::from_str(&line).map_err(std::io::Error::other)?;
+                if event["event"] == "frame" {
+                    let n = event["bytes"].as_u64().unwrap_or(0);
+                    if n == 0 || n > 67108864 { return Err(std::io::Error::other("Invalid frame")); }
+                    let mut pixels = vec![0u8; n as usize];
+                    reader.read_exact(&mut pixels).await?;
+                    use base64::Engine;
+                    event["pixels"] = serde_json::Value::String(base64::engine::general_purpose::STANDARD.encode(pixels));
+                }
+                event["id"] = serde_json::Value::String(id.clone());
+                let _ = app.emit("rdp-event", event);
+            }
+            Ok::<(), std::io::Error>(())
+        };
+        tokio::select! { result = work => { if let Err(e) = result { let _ = app.emit("rdp-event", serde_json::json!({"id":id,"event":"error","message":e.to_string()})); } }, _ = cancelled => {} }
+        let _ = child.kill().await;
+        app.state::<RdpProcesses>().0.lock().await.remove(&id);
+        let _ = app.emit("rdp-event", serde_json::json!({"id":id,"event":"closed"}));
+    });
+    Ok(())
+}
+
+#[tauri::command]
+async fn rdp_close(state: tauri::State<'_, RdpProcesses>, id: String) -> Result<(), String> {
+    if let Some(cancel) = state.0.lock().await.remove(&id) { let _ = cancel.send(()); }
+    Ok(())
+}
+
 type VncSocket = std::sync::Arc<tokio::sync::Mutex<tokio::net::tcp::OwnedWriteHalf>>;
 #[derive(Default)]
 struct VncTransport(tokio::sync::Mutex<std::collections::HashMap<String, VncSocket>>);
@@ -181,10 +237,13 @@ pub fn run() {
         .plugin(tauri_plugin_clipboard_manager::init())
         .manage(state)
         .manage(VncTransport::default())
+        .manage(RdpProcesses::default())
         .invoke_handler(tauri::generate_handler![
             install_signed_update,
             probe_remote_ports,
             identify_remote_desktop,
+            rdp_open,
+            rdp_close,
             vnc_transport_open,
             vnc_transport_write,
             vnc_transport_close,
