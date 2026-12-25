@@ -121,6 +121,27 @@ async fn vnc_transport_close(state: tauri::State<'_, VncTransport>, id: String) 
     Ok(())
 }
 
+// Legacy RFB VNC authentication uses DES with bit-reversed password bytes.
+#[tauri::command]
+fn vnc_auth_response(password: String, challenge: Vec<u8>) -> Result<Vec<u8>, String> {
+    use des::cipher::{BlockEncrypt, KeyInit};
+    use zeroize::Zeroizing;
+    let password = Zeroizing::new(password);
+    if challenge.len() != 16 { return Err("Invalid VNC challenge".into()); }
+    let mut key = Zeroizing::new([0u8; 8]);
+    for (dst, src) in key.iter_mut().zip(password.as_bytes().iter()) {
+        *dst = src.reverse_bits();
+    }
+    let cipher = des::Des::new_from_slice(&key[..]).map_err(|e| e.to_string())?;
+    let mut response = challenge;
+    for chunk in response.chunks_exact_mut(8) {
+        let mut block = des::cipher::Block::<des::Des>::clone_from_slice(chunk);
+        cipher.encrypt_block(&mut block);
+        chunk.copy_from_slice(&block);
+    }
+    Ok(response)
+}
+
 #[tauri::command]
 async fn install_signed_update(app: tauri::AppHandle) -> Result<(), String> {
     #[cfg(target_os = "linux")]
@@ -167,6 +188,7 @@ pub fn run() {
             vnc_transport_open,
             vnc_transport_write,
             vnc_transport_close,
+            vnc_auth_response,
             commands::vault_status,
             commands::vault_setup,
             commands::vault_auto_setup,
