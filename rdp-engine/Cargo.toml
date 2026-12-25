@@ -5,3 +5,11 @@ edition = "2021"
 
 [dependencies]
 ironrdp = { version = "=0.17.0", features = ["connector", "session", "graphics"] }
+anyhow = "1"
+ironrdp-blocking = "0.10"
+sspi = { version = "0.21", features = ["network_client"] }
+rustls = { version = "0.26", default-features = false, features = ["ring", "std", "tls12"] }
+x509-cert = { version = "0.2", features = ["std"] }
+webpki-roots = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
