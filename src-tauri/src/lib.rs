@@ -71,6 +71,52 @@ async fn identify_remote_desktop(address: String, port: u16, protocol: String) -
     Ok(matches!(result, Ok(Ok(true))))
 }
 
+// VNC transport: raw TCP through Tauri IPC, usable from desktop and mobile WebViews.
+type VncSocket = std::sync::Arc<tokio::sync::Mutex<tokio::net::tcp::OwnedWriteHalf>>;
+#[derive(Default)]
+struct VncTransport(tokio::sync::Mutex<std::collections::HashMap<String, VncSocket>>);
+
+#[tauri::command]
+async fn vnc_transport_open(app: tauri::AppHandle, state: tauri::State<'_, VncTransport>, address: String, port: u16) -> Result<String, String> {
+    use tauri::Emitter;
+    use tokio::io::AsyncReadExt;
+    if port == 0 || address.trim().is_empty() { return Err("Invalid endpoint".into()); }
+    let stream = tokio::time::timeout(std::time::Duration::from_secs(8), tokio::net::TcpStream::connect((address.trim().trim_start_matches('[').trim_end_matches(']'), port))).await.map_err(|_| "Connection timed out".to_string())?.map_err(|e| e.to_string())?;
+    let (mut reader, writer) = stream.into_split();
+    let id = uuid::Uuid::new_v4().to_string();
+    state.0.lock().await.insert(id.clone(), std::sync::Arc::new(tokio::sync::Mutex::new(writer)));
+    let session = id.clone();
+    tauri::async_runtime::spawn(async move {
+        let mut buf = vec![0u8; 32768];
+        loop {
+            match reader.read(&mut buf).await {
+                Ok(n) if n > 0 => { if app.emit("vnc-transport-data", serde_json::json!({"id":session,"data": &buf[..n]})).is_err() { break; } }
+                _ => break,
+            }
+        }
+        app.state::<VncTransport>().0.lock().await.remove(&session);
+        let _ = app.emit("vnc-transport-closed", &session);
+    });
+    Ok(id)
+}
+
+#[tauri::command]
+async fn vnc_transport_write(state: tauri::State<'_, VncTransport>, id: String, data: Vec<u8>) -> Result<(), String> {
+    use tokio::io::AsyncWriteExt;
+    if data.len() > 1048576 { return Err("Frame too large".into()); }
+    let writer = state.0.lock().await.get(&id).cloned().ok_or("Session closed")?;
+    let result = writer.lock().await.write_all(&data).await.map_err(|e| e.to_string());
+    result
+}
+
+#[tauri::command]
+async fn vnc_transport_close(state: tauri::State<'_, VncTransport>, id: String) -> Result<(), String> {
+    use tokio::io::AsyncWriteExt;
+    let writer = state.0.lock().await.remove(&id);
+    if let Some(writer) = writer { let _ = writer.lock().await.shutdown().await; }
+    Ok(())
+}
+
 #[tauri::command]
 async fn install_signed_update(app: tauri::AppHandle) -> Result<(), String> {
     #[cfg(target_os = "linux")]
@@ -109,10 +155,14 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_clipboard_manager::init())
         .manage(state)
+        .manage(VncTransport::default())
         .invoke_handler(tauri::generate_handler![
             install_signed_update,
             probe_remote_ports,
             identify_remote_desktop,
+            vnc_transport_open,
+            vnc_transport_write,
+            vnc_transport_close,
             commands::vault_status,
             commands::vault_setup,
             commands::vault_auto_setup,
