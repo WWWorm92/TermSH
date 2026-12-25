@@ -9,14 +9,20 @@ struct Request { host: String, port: u16, username: String, password: String, do
 
 #[derive(Debug)]
 struct PinVerifier {
-    pin: String,
+    pin: Option<String>,
+    standard: Arc<dyn rustls::client::danger::ServerCertVerifier>,
     provider: Arc<rustls::crypto::CryptoProvider>,
 }
 impl rustls::client::danger::ServerCertVerifier for PinVerifier {
-    fn verify_server_cert(&self, cert: &rustls::pki_types::CertificateDer<'_>, _: &[rustls::pki_types::CertificateDer<'_>], _: &rustls::pki_types::ServerName<'_>, _: &[u8], _: rustls::pki_types::UnixTime) -> Result<rustls::client::danger::ServerCertVerified, rustls::Error> {
+    fn verify_server_cert(&self, cert: &rustls::pki_types::CertificateDer<'_>, intermediates: &[rustls::pki_types::CertificateDer<'_>], name: &rustls::pki_types::ServerName<'_>, ocsp: &[u8], now: rustls::pki_types::UnixTime) -> Result<rustls::client::danger::ServerCertVerified, rustls::Error> {
         use sha2::{Digest, Sha256};
         let actual = format!("{:x}", Sha256::digest(cert.as_ref()));
-        if actual != self.pin {
+        if self.pin.is_none() && self.standard.verify_server_cert(cert, intermediates, name, ocsp, now).is_ok() {
+            return Ok(rustls::client::danger::ServerCertVerified::assertion());
+        }
+        if self.pin.as_deref() != Some(actual.as_str()) {
+            println!("{}", serde_json::json!({"event":"certificate","fingerprint":actual}));
+            let _ = io::stdout().flush();
             return Err(rustls::Error::General(format!("Certificate fingerprint mismatch. Received SHA256: {actual}")));
         }
         Ok(rustls::client::danger::ServerCertVerified::assertion())
@@ -55,14 +61,16 @@ fn connect(req: Request) -> Result<()> {
     let mut framed = ironrdp_blocking::Framed::new(tcp);
     let mut connector = connector::ClientConnector::new(config, local);
     let upgrade = ironrdp_blocking::connect_begin(&mut framed, &mut connector)?;
-    let roots = rustls::RootCertStore::from_iter(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
-    let mut tls = rustls::ClientConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
-        .with_safe_default_protocol_versions()?.with_root_certificates(roots).with_no_client_auth();
-    if let Some(pin) = req.fingerprint.as_ref().filter(|p| !p.trim().is_empty()) {
-        let pin = pin.replace(':', "").trim().to_ascii_lowercase();
-        anyhow::ensure!(pin.len() == 64 && pin.bytes().all(|b| b.is_ascii_hexdigit()), "Invalid SHA256 fingerprint");
-        tls.dangerous().set_certificate_verifier(Arc::new(PinVerifier { pin, provider: Arc::new(rustls::crypto::ring::default_provider()) }));
+    let roots = Arc::new(rustls::RootCertStore::from_iter(webpki_roots::TLS_SERVER_ROOTS.iter().cloned()));
+    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let standard = rustls::client::WebPkiServerVerifier::builder_with_provider(roots.clone(), provider.clone()).build()?;
+    let pin = req.fingerprint.as_ref().filter(|p| !p.trim().is_empty()).map(|p| p.replace(':', "").trim().to_ascii_lowercase());
+    if let Some(p) = &pin {
+        anyhow::ensure!(p.len() == 64 && p.bytes().all(|b| b.is_ascii_hexdigit()), "Invalid SHA256 fingerprint");
     }
+    let mut tls = rustls::ClientConfig::builder_with_provider(provider.clone())
+        .with_safe_default_protocol_versions()?.with_root_certificates((*roots).clone()).with_no_client_auth();
+    tls.dangerous().set_certificate_verifier(Arc::new(PinVerifier { pin, standard, provider }));
     tls.resumption = rustls::client::Resumption::disabled();
     let name = rustls::pki_types::ServerName::try_from(req.host.clone())?;
     let mut stream = rustls::StreamOwned::new(rustls::ClientConnection::new(Arc::new(tls), name)?, framed.into_inner_no_leftover());
