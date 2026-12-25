@@ -20,6 +20,26 @@ use tunnel::TunnelManager;
 use vault::VaultManager;
 use tauri_plugin_updater::UpdaterExt;
 
+
+// Probe only explicitly configured host endpoints. TCP reachability is not authentication.
+#[tauri::command]
+async fn probe_remote_ports(address: String, ports: Vec<u16>) -> Result<Vec<(u16, bool)>, String> {
+    use std::time::Duration;
+    use tokio::{net::TcpStream, time::timeout};
+    if address.trim().is_empty() || ports.len() > 16 || ports.contains(&0) {
+        return Err("Invalid host or ports".into());
+    }
+    let address = address.trim().trim_start_matches('[').trim_end_matches(']').to_owned();
+    let results = futures_util::future::join_all(ports.into_iter().map(|port| {
+        let address = address.clone();
+        async move {
+            let reachable = matches!(timeout(Duration::from_secs(2), TcpStream::connect((address.as_str(), port))).await, Ok(Ok(_)));
+            (port, reachable)
+        }
+    })).await;
+    Ok(results)
+}
+
 #[tauri::command]
 async fn install_signed_update(app: tauri::AppHandle) -> Result<(), String> {
     #[cfg(target_os = "linux")]
@@ -60,6 +80,7 @@ pub fn run() {
         .manage(state)
         .invoke_handler(tauri::generate_handler![
             install_signed_update,
+            probe_remote_ports,
             commands::vault_status,
             commands::vault_setup,
             commands::vault_auto_setup,
