@@ -1,6 +1,6 @@
 [package]
 name = "termimus"
-version = "0.10.9"
+version = "0.10.10"
 description = "TermSH - SSH and SFTP Client"
 authors = ["noma"]
 edition = "2021"
