@@ -10,6 +10,7 @@ import { useWorkspaceStore } from "./stores/useWorkspaceStore";
 import { Sidebar, ActiveTab } from "./components/layout/Sidebar";
 import { Header } from "./components/layout/Header";
 import { ResizeHandles } from "./components/layout/ResizeHandles";
+import { RdpView } from "./components/hosts/RdpView";
 import { VncView } from "./components/hosts/VncView";
 import { HostList } from "./components/hosts/HostList";
 import { HostModal } from "./components/hosts/HostModal";
@@ -65,7 +66,7 @@ function PageView({
 }
 
 function App() {
-  const [vncTabs, setVncTabs] = useState<{id:string; address:string; port:number}[]>([]);
+  const [vncTabs, setVncTabs] = useState<{id:string; address:string; port:number; protocol?: "rdp" | "vnc"}[]>([]);
   const [activeVnc, setActiveVnc] = useState<string | null>(null);
   const [activeNav, setActiveNav] = useState<ActiveTab>("hosts");
   const [visitedTabs, setVisitedTabs] = useState<Set<ActiveTab>>(() => new Set(["hosts"]));
@@ -170,7 +171,7 @@ function App() {
 
       {vncTabs.length > 0 && <div className="flex shrink-0 gap-2 overflow-x-auto p-1">
         <button onClick={() => setActiveVnc(null)}>Workspace</button>
-        {vncTabs.map(t => <button key={t.id} onClick={() => setActiveVnc(t.id)} aria-pressed={activeVnc===t.id} className={activeVnc===t.id?"font-bold":""}>VNC · {t.address}:{t.port}</button>)}
+        {vncTabs.map(t => <button key={t.id} onClick={() => setActiveVnc(t.id)} aria-pressed={activeVnc===t.id} className={activeVnc===t.id?"font-bold":""}>{t.protocol === "rdp" ? "RDP" : "VNC"} · {t.address}:{t.port}</button>)}
       </div>}
       {/* Main Workspace Body */}
       <div className="flex flex-1 overflow-hidden">
@@ -184,7 +185,7 @@ function App() {
 
         {/* Viewport Content Area */}
         <main className="relative flex flex-1 overflow-hidden bg-[var(--canvas)]">
-          {isUnlocked && !isAppLocked && vncTabs.map(t => <div key={t.id} className="absolute inset-0 z-20 bg-[var(--canvas)]" style={{visibility:activeVnc===t.id?"visible":"hidden",pointerEvents:activeVnc===t.id?"auto":"none"}}><ErrorBoundary scope="vnc"><VncView address={t.address} port={t.port} onClose={() => {setVncTabs(ts=>ts.filter(x=>x.id!==t.id));setActiveVnc(a=>a===t.id?null:a);}} /></ErrorBoundary></div>)}
+          {isUnlocked && !isAppLocked && vncTabs.map(t => <div key={t.id} className="absolute inset-0 z-20 bg-[var(--canvas)]" style={{visibility:activeVnc===t.id?"visible":"hidden",pointerEvents:activeVnc===t.id?"auto":"none"}}><ErrorBoundary scope="vnc"><RemoteView protocol={t.protocol} address={t.address} port={t.port} onClose={() => {setVncTabs(ts=>ts.filter(x=>x.id!==t.id));setActiveVnc(a=>a===t.id?null:a);}} /></ErrorBoundary></div>)}
           {/* Terminal sessions stay mounted and retain their layout geometry (never collapse to 0x0),
               preventing bogus SIGWINCH resize events (which breaks htop/curses TUIs). */}
           <ErrorBoundary scope="terminal">
@@ -208,6 +209,7 @@ function App() {
             <PageView active={activeNav === "hosts"} scope="hosts">
               <HostList
                 onOpenTerminal={openTerminal}
+                onOpenRdp={(address, port) => { const id = crypto.randomUUID(); setVncTabs(t => [...t, {id,address,port,protocol:"rdp"}]); setActiveVnc(id); }}
                 onOpenVnc={(address, port) => { const id = crypto.randomUUID(); setVncTabs(t => [...t, {id,address,port}]); setActiveVnc(id); }}
                 onOpenSftp={openSftp}
                 onOpenTunnels={openTunnels}
@@ -271,3 +273,5 @@ function App() {
 }
 
 export default App;
+
+function RemoteView({protocol, ...props}: {protocol?: "rdp" | "vnc"; address:string; port:number; onClose:()=>void}) { return protocol === "rdp" ? <RdpView {...props}/> : <VncView {...props}/>; }
