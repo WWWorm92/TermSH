@@ -77,14 +77,18 @@ type VncSocket = std::sync::Arc<tokio::sync::Mutex<tokio::net::tcp::OwnedWriteHa
 struct VncTransport(tokio::sync::Mutex<std::collections::HashMap<String, VncSocket>>);
 
 #[tauri::command]
-async fn vnc_transport_open(app: tauri::AppHandle, state: tauri::State<'_, VncTransport>, address: String, port: u16) -> Result<String, String> {
+async fn vnc_transport_open(app: tauri::AppHandle, state: tauri::State<'_, VncTransport>, address: String, port: u16, id: String) -> Result<String, String> {
     use tauri::Emitter;
     use tokio::io::AsyncReadExt;
     if port == 0 || address.trim().is_empty() { return Err("Invalid endpoint".into()); }
     let stream = tokio::time::timeout(std::time::Duration::from_secs(8), tokio::net::TcpStream::connect((address.trim().trim_start_matches('[').trim_end_matches(']'), port))).await.map_err(|_| "Connection timed out".to_string())?.map_err(|e| e.to_string())?;
     let (mut reader, writer) = stream.into_split();
-    let id = uuid::Uuid::new_v4().to_string();
-    state.0.lock().await.insert(id.clone(), std::sync::Arc::new(tokio::sync::Mutex::new(writer)));
+    uuid::Uuid::parse_str(&id).map_err(|_| "Invalid session ID".to_string())?;
+    {
+        let mut sessions = state.0.lock().await;
+        if sessions.contains_key(&id) || sessions.len() >= 16 { return Err("Duplicate session or session limit reached".into()); }
+        sessions.insert(id.clone(), std::sync::Arc::new(tokio::sync::Mutex::new(writer)));
+    }
     let session = id.clone();
     tauri::async_runtime::spawn(async move {
         let mut buf = vec![0u8; 32768];
