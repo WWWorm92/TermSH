@@ -31,7 +31,7 @@ export function isNewerVersion(latest: string, current: string): boolean {
 }
 
 export const useUpdateStore = create<UpdateState>((set, get) => ({
-  currentVersion: "0.10.17",
+  currentVersion: "0.10.18",
   latestVersion: null,
   hasUpdate: false,
   releaseUrl: "https://github.com/WWWorm92/TermSH/releases",
@@ -67,50 +67,22 @@ export const useUpdateStore = create<UpdateState>((set, get) => ({
     set({ isChecking: true, error: null });
 
     try {
-      let latestTag: string | null = null;
-      let targetUrl = "https://github.com/WWWorm92/TermSH/releases";
-      let notes: string | null = null;
-
-      // 1. Try GitHub Releases API first
+      // Only a published release can be installed. A tag can exist while
+      // Windows/Linux artifacts and their signed updater manifest are building.
+      const controller = new AbortController();
+      const timer = setTimeout(()=>controller.abort(),10000);
+      let data: {tag_name?:string; html_url?:string; body?:string; draft?:boolean; prerelease?:boolean};
       try {
-        const releaseRes = await fetch(
-          "https://api.github.com/repos/WWWorm92/TermSH/releases/latest",
-          { headers: { Accept: "application/vnd.github.v3+json" } }
-        );
-        if (releaseRes.ok) {
-          const data = await releaseRes.json();
-          if (data && data.tag_name) {
-            latestTag = data.tag_name;
-            targetUrl = data.html_url || targetUrl;
-            notes = data.body || null;
-          }
-        }
-      } catch {
-        // Ignore and fallback to tags
-      }
-
-      // 2. If no release found, fallback to GitHub Tags API
-      if (!latestTag) {
-        const tagsRes = await fetch(
-          "https://api.github.com/repos/WWWorm92/TermSH/tags",
-          { headers: { Accept: "application/vnd.github.v3+json" } }
-        );
-        if (tagsRes.ok) {
-          const tags = await tagsRes.json();
-          if (Array.isArray(tags) && tags.length > 0 && tags[0]?.name) {
-            latestTag = tags[0].name;
-          }
-        }
-      }
-
-      if (!latestTag) {
-        set({
-          isChecking: false,
-          lastChecked: now,
-          error: "Could not retrieve latest version information.",
+        const response = await fetch("https://api.github.com/repos/WWWorm92/TermSH/releases/latest", {
+          headers: {Accept:"application/vnd.github.v3+json"}, signal:controller.signal,
         });
-        return false;
-      }
+        if(!response.ok)throw new Error("No published release available");
+        data=await response.json();
+      } finally {clearTimeout(timer);}
+      if(!data.tag_name || data.draft || data.prerelease)throw new Error("No published release available");
+      const latestTag=data.tag_name;
+      const targetUrl=data.html_url || "https://github.com/WWWorm92/TermSH/releases";
+      const notes=data.body || null;
 
       const cleanLatest = latestTag.replace(/^v/, "");
       const cleanCurrent = currentVersion.replace(/^v/, "");

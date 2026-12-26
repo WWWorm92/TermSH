@@ -74,6 +74,7 @@ export function TerminalWorkspace({ visible, onOpenWorkspaces }: TerminalWorkspa
 
   // Handle ESC key to exit maximized pane
   useEffect(() => {
+    if (!visible) return;
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape" && maximizedPaneId) {
         toggleMaximizePane(maximizedPaneId);
@@ -91,7 +92,7 @@ export function TerminalWorkspace({ visible, onOpenWorkspaces }: TerminalWorkspa
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [maximizedPaneId, toggleMaximizePane, activeGroupId, toggleGroupBroadcast]);
+  }, [visible, maximizedPaneId, toggleMaximizePane, activeGroupId, toggleGroupBroadcast]);
 
   const draggedTab = draggedTabId ? tabs.find((t) => t.id === draggedTabId) : null;
 

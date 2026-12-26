@@ -37,7 +37,7 @@ export function pointerEvent(x: number, y: number, mask: number): Uint8Array {
   v.setUint16(4, Math.max(0, Math.min(65535, Math.round(y))));
   return b;
 }
-export function decodeRawPixels(data: Uint8Array): Uint8ClampedArray {
+export function decodeRawPixels(data: Uint8Array): Uint8ClampedArray<ArrayBuffer> {
   if (data.length % 4) throw new Error("Invalid RFB pixel data");
   const rgba = new Uint8ClampedArray(data.length);
   for (let i = 0; i < data.length; i += 4) {

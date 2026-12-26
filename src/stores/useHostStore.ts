@@ -4,12 +4,14 @@ import { listen } from "@tauri-apps/api/event";
 import { api, Host, HostInput, Folder } from "../lib/api";
 
 const probeGeneration = new Map<string, number>();
+const probeCache = new Map<string,{key:string;at:number;running:boolean}>();
+const probeKey = (h: Host) => JSON.stringify([h.address,h.port,h.remote_desktop?.rdp?.port,h.remote_desktop?.vnc?.port]);
 
 interface HostState {
   hosts: Host[];
   remotePorts: Record<string, Record<number, boolean>>;
   remoteProtocols: Record<string, Record<number, boolean>>;
-  probeHost: (host: Host) => Promise<void>;
+  probeHost: (host: Host, force?: boolean) => Promise<void>;
   folders: Folder[];
   isLoading: boolean;
   selectedTag: string | null;
@@ -48,10 +50,13 @@ export const useHostStore = create<HostState>((set, get) => ({
   hosts: [],
   remotePorts: {},
   remoteProtocols: {},
-  probeHost: async (host) => {
+  probeHost: async (host, force = false) => {
+    const key=probeKey(host), cached=probeCache.get(host.id);
+    if(cached?.key===key && (cached.running || (!force && Date.now()-cached.at<30000))) return;
+    probeCache.set(host.id,{key,at:0,running:true});
     const generation = (probeGeneration.get(host.id) ?? 0) + 1;
     probeGeneration.set(host.id, generation);
-    const current = (state: HostState) => probeGeneration.get(host.id) === generation && state.hosts.some(h => h.id === host.id && h.address === host.address && h.port === host.port);
+    const current = (state: HostState) => probeGeneration.get(host.id) === generation && state.hosts.some(h => h.id === host.id && probeKey(h) === key);
     set(state => ({ remotePorts: { ...state.remotePorts, [host.id]: {} }, remoteProtocols: { ...state.remoteProtocols, [host.id]: {} } }));
     try {
       const ports = [...new Set([host.port, host.remote_desktop?.rdp?.port ?? 3389, host.remote_desktop?.vnc?.port ?? 5900, 22, 3389, 3390, 5900, 80, 443])].filter(p => Number.isInteger(p) && p > 0 && p <= 65535);
@@ -63,7 +68,9 @@ export const useHostStore = create<HostState>((set, get) => ({
         const verified = await invoke<boolean>("identify_remote_desktop", { address: host.address, port, protocol: port === vncPort || (port === 5900 && port !== rdpPort) ? "vnc" : "rdp" });
         set(state => current(state) ? { remoteProtocols: { ...state.remoteProtocols, [host.id]: { ...state.remoteProtocols[host.id], [port]: verified } } } : state);
       }));
-    } catch (e) { console.warn("Endpoint discovery failed", e); }
+    } catch (e) { console.warn("Endpoint discovery failed", e); } finally {
+      if(probeGeneration.get(host.id)===generation) probeCache.set(host.id,{key,at:Date.now(),running:false});
+    }
   },
   folders: [],
   isLoading: false,
@@ -105,13 +112,15 @@ export const useHostStore = create<HostState>((set, get) => ({
   saveHost: async (input: HostInput, hostId?: string) => {
     const saved = await api.saveHost(input, hostId);
     await get().refresh();
-    void get().probeHost(saved);
+    void get().probeHost(saved, true);
     import("./useSyncStore").then((m) => m.useSyncStore.getState().triggerAutoPush()).catch(() => {});
     return saved;
   },
 
   deleteHost: async (id: string) => {
     await api.deleteHost(id);
+    probeCache.delete(id); probeGeneration.delete(id);
+    set(state=>{const remotePorts={...state.remotePorts}, remoteProtocols={...state.remoteProtocols};delete remotePorts[id];delete remoteProtocols[id];return {remotePorts,remoteProtocols};});
     await get().refresh();
     import("./useSyncStore").then((m) => m.useSyncStore.getState().triggerAutoPush()).catch(() => {});
   },

@@ -7,6 +7,11 @@ import { useVaultStore } from "./useVaultStore";
 export type SftpPane = "left" | "right";
 export type SftpSourceType = "local" | "remote";
 
+// Each pane owns an independent request generation; stale responses must never
+// replace the contents of a newer path or a newly selected host.
+const paneGeneration: Record<SftpPane, number> = {left:0,right:0};
+const beginPaneRequest = (pane: SftpPane) => {const revision=++paneGeneration[pane];return () => paneGeneration[pane]===revision;};
+
 export interface SelectMods {
   /** Shift+click: extend selection as a range from the anchor */
   shift: boolean;
@@ -746,14 +751,16 @@ export const useSftpStore = create<SftpState>((set, get) => {
     error: null,
 
     initLocal: async () => {
-      if (get().leftSourceType !== "local") return;
+      if (get().leftSourceType !== "local" || get().leftLoading) return;
       if (get().leftPath && get().leftEntries.length > 0) {
         return;
       }
+      const current = beginPaneRequest("left");
       set({ leftLoading: true, localLoading: true, error: null });
       try {
         const home = await api.getLocalHomeDir();
         const entries = await api.listLocal(home);
+        if (!current()) return;
         set({
           leftPath: home,
           leftEntries: entries,
@@ -763,6 +770,7 @@ export const useSftpStore = create<SftpState>((set, get) => {
           localLoading: false,
         });
       } catch (e) {
+        if (!current()) return;
         set({
           leftLoading: false,
           localLoading: false,
@@ -772,12 +780,14 @@ export const useSftpStore = create<SftpState>((set, get) => {
     },
 
     setLeftSourceLocal: async () => {
+      const current = beginPaneRequest("left");
       const oldSession = get().leftSessionId;
       if (oldSession) {
         api.disconnectSftp(oldSession).catch(() => {});
       }
       set({
         leftSourceType: "local",
+        leftEntries: [],
         leftHost: null,
         leftSessionId: null,
         leftLoading: true,
@@ -791,6 +801,7 @@ export const useSftpStore = create<SftpState>((set, get) => {
       try {
         const home = get().localPath || (await api.getLocalHomeDir());
         const entries = await api.listLocal(home);
+        if (!current()) return;
         set({
           leftPath: home,
           leftEntries: entries,
@@ -800,6 +811,7 @@ export const useSftpStore = create<SftpState>((set, get) => {
           localLoading: false,
         });
       } catch (e) {
+        if (!current()) return;
         set({
           leftLoading: false,
           localLoading: false,
@@ -809,6 +821,7 @@ export const useSftpStore = create<SftpState>((set, get) => {
     },
 
     connectLeftRemote: async (host: Host) => {
+      const current = beginPaneRequest("left");
       const oldSession = get().leftSessionId;
       if (oldSession) {
         api.disconnectSftp(oldSession).catch(() => {});
@@ -817,6 +830,8 @@ export const useSftpStore = create<SftpState>((set, get) => {
       const sessionId = `sftp-left-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`;
       set({
         leftSourceType: "remote",
+        leftEntries: [],
+        leftPath: "/",
         leftHost: host,
         leftSessionId: sessionId,
         leftLoading: true,
@@ -827,7 +842,9 @@ export const useSftpStore = create<SftpState>((set, get) => {
 
       try {
         const initialPath = await api.connectSftp(host.id, sessionId);
+        if (!current()) { void api.disconnectSftp(sessionId).catch(()=>{}); return; }
         const entries = await api.listSftp(sessionId, initialPath);
+        if (!current()) return;
         set({
           leftPath: initialPath,
           leftEntries: entries,
@@ -835,7 +852,8 @@ export const useSftpStore = create<SftpState>((set, get) => {
         });
       } catch (e) {
         // A newer connect/switch already took over the left pane; leave it alone.
-        if (get().leftSessionId !== sessionId) return;
+        if (!current() || get().leftSessionId !== sessionId) { void api.disconnectSftp(sessionId).catch(()=>{}); return; }
+        void api.disconnectSftp(sessionId).catch(()=>{});
         // Fall back to Local so the pane isn't stranded as "remote" with no host.
         set({ leftSessionId: null });
         await get().setLeftSourceLocal();
@@ -848,6 +866,7 @@ export const useSftpStore = create<SftpState>((set, get) => {
     },
 
     connectRightRemote: async (host: Host) => {
+      const current = beginPaneRequest("right");
       const oldSession = get().rightSessionId;
       if (oldSession) {
         api.disconnectSftp(oldSession).catch(() => {});
@@ -856,6 +875,7 @@ export const useSftpStore = create<SftpState>((set, get) => {
       const sessionId = `sftp-right-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`;
       set({
         rightLoading: true,
+        rightEntries: [], remoteEntries: [], rightPath: "/", remotePath: "/",
         rightHost: host,
         rightSessionId: sessionId,
         remoteLoading: true,
@@ -870,7 +890,9 @@ export const useSftpStore = create<SftpState>((set, get) => {
 
       try {
         const initialPath = await api.connectSftp(host.id, sessionId);
+        if (!current()) { void api.disconnectSftp(sessionId).catch(()=>{}); return; }
         const entries = await api.listSftp(sessionId, initialPath);
+        if (!current()) return;
         set({
           rightPath: initialPath,
           rightEntries: entries,
@@ -881,7 +903,8 @@ export const useSftpStore = create<SftpState>((set, get) => {
         });
       } catch (e) {
         // A newer connect already took over the right pane; leave it alone.
-        if (get().rightSessionId !== sessionId) return;
+        if (!current() || get().rightSessionId !== sessionId) { void api.disconnectSftp(sessionId).catch(()=>{}); return; }
+        void api.disconnectSftp(sessionId).catch(()=>{});
         set({
           rightLoading: false,
           remoteLoading: false,
@@ -903,11 +926,10 @@ export const useSftpStore = create<SftpState>((set, get) => {
     },
 
     disconnectRight: async () => {
+      beginPaneRequest("right");
       const { rightSessionId } = get();
-      if (rightSessionId) {
-        await api.disconnectSftp(rightSessionId);
-      }
       set({
+        rightLoading: false, remoteLoading: false,
         rightHost: null,
         rightSessionId: null,
         rightEntries: [],
@@ -919,6 +941,7 @@ export const useSftpStore = create<SftpState>((set, get) => {
         selectedRemoteFiles: [],
         remoteAnchorPath: null,
       });
+      if (rightSessionId) await api.disconnectSftp(rightSessionId).catch(()=>{});
     },
 
     disconnectRemote: async () => {
@@ -927,6 +950,8 @@ export const useSftpStore = create<SftpState>((set, get) => {
 
     navigatePane: async (pane: SftpPane, path: string) => {
       const isLeft = pane === "left";
+      if (isLeft && get().leftLoading && !get().leftEntries.length || !isLeft && get().rightLoading && !get().rightEntries.length) return;
+      const current = beginPaneRequest(pane);
       if (isLeft) {
         const { leftSourceType, leftSessionId } = get();
         set({
@@ -942,6 +967,7 @@ export const useSftpStore = create<SftpState>((set, get) => {
             leftSourceType === "local"
               ? await api.listLocal(path)
               : await api.listSftp(leftSessionId!, path);
+          if (!current()) return;
           set({
             leftPath: path,
             leftEntries: entries,
@@ -951,6 +977,7 @@ export const useSftpStore = create<SftpState>((set, get) => {
             localLoading: false,
           });
         } catch (e) {
+          if (!current()) return;
           set({
             leftLoading: false,
             localLoading: false,
@@ -971,6 +998,7 @@ export const useSftpStore = create<SftpState>((set, get) => {
         });
         try {
           const entries = await api.listSftp(rightSessionId, path);
+          if (!current()) return;
           set({
             rightPath: path,
             rightEntries: entries,
@@ -980,6 +1008,7 @@ export const useSftpStore = create<SftpState>((set, get) => {
             remoteLoading: false,
           });
         } catch (e) {
+          if (!current()) return;
           set({
             rightLoading: false,
             remoteLoading: false,

@@ -140,6 +140,7 @@ fn connect(req: Request) -> Result<()> {
         }
     });
     let mut dirty = true;
+    let mut rendering = true;
     let mut last_frame = Instant::now() - FRAME_INTERVAL;
     loop {
         // Bound each drain so continuous mouse motion cannot starve the server.
@@ -148,7 +149,16 @@ fn connect(req: Request) -> Result<()> {
                 Ok(batch) => {
                     let mut events = Vec::new();
                     for event in batch {
-                        events.extend(apply_event(&mut input_state, event, image.width(), image.height()));
+                        match event {
+                            InputEvent::Rendering { enabled } => {
+                                if rendering != enabled {
+                                    rendering = enabled;
+                                    dirty = true;
+                                    framed.get_inner_mut().0.sock.set_read_timeout(Some(Duration::from_millis(if enabled {8} else {50})))?;
+                                }
+                            }
+                            other => events.extend(apply_event(&mut input_state, other, image.width(), image.height())),
+                        }
                     }
                     for output in stage.process_fastpath_input(&mut image, &events).context("Send RDP input")? {
                         if let ActiveStageOutput::ResponseFrame(frame) = output { framed.write_all(&frame)?; }
@@ -158,7 +168,7 @@ fn connect(req: Request) -> Result<()> {
                 Err(std::sync::mpsc::TryRecvError::Disconnected) => return Ok(()),
             }
         }
-        if dirty && last_frame.elapsed() >= FRAME_INTERVAL {
+        if rendering && dirty && last_frame.elapsed() >= FRAME_INTERVAL {
             last_frame = Instant::now();
             let frame = Frame { width: image.width(), height: image.height(), pixels: image.data().to_vec() };
             match frame_tx.try_send(frame) {

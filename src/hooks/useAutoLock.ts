@@ -8,8 +8,9 @@ const IDLE_TIMEOUTS: Partial<Record<AutoLockPolicy, number>> = {
 };
 
 export function useAutoLock() {
-  const { isUnlocked, autoLock } = useVaultStore();
-  const { autoLockPolicy } = useSettingsStore();
+  const isUnlocked = useVaultStore(s=>s.isUnlocked);
+  const autoLock = useVaultStore(s=>s.autoLock);
+  const autoLockPolicy = useSettingsStore(s=>s.autoLockPolicy);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // ── 1. Idle detection timer (15min / 1hour) ──────────────────────────────
@@ -25,17 +26,18 @@ export function useAutoLock() {
       return;
     }
 
-    function resetTimer() {
-      if (timerRef.current) clearTimeout(timerRef.current);
-      timerRef.current = setTimeout(() => {
-        autoLock();
-      }, timeoutMs);
+    let lastActivity=Date.now();
+    function checkIdle() {
+      const remaining=timeoutMs!-(Date.now()-lastActivity);
+      if(remaining<=0){timerRef.current=null;void autoLock();}
+      else timerRef.current=setTimeout(checkIdle,remaining);
     }
+    function resetTimer() {lastActivity=Date.now();}
 
     // Reset on any user input.
     const events = ["mousemove", "mousedown", "keydown", "touchstart", "wheel"];
     events.forEach((ev) => window.addEventListener(ev, resetTimer, { passive: true }));
-    resetTimer();
+    timerRef.current=setTimeout(checkIdle,timeoutMs);
 
     return () => {
       if (timerRef.current) clearTimeout(timerRef.current);

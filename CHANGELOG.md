@@ -9,6 +9,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.10.18] - 2026-12-26
+
+### Added
+
+- One-click RDP/VNC buttons on configured hosts; reuse existing remote tabs, reconnect using saved credentials, and improved localized remote controls.
+
+### Fixed
+
+- **Remote desktop performance** — binary VNC reads with backpressure, efficient fragmented packet buffering and coalesced mouse movement. Pause hidden VNC updates and RDP snapshots.
+- **Terminal and SFTP reliability** — register listeners before connecting, clean up late sessions, reject stale directory responses, bound inline editor reads and improve large-directory sorting.
+- **Background activity** — stop host pings and terminal shortcuts on hidden pages, cache endpoint discovery, coalesce sync notifications, debounce window resizing and reduce idle timer churn.
+- **Updates** — advertise only published releases, not tags that may still be building.
+
 ## [0.10.17] - 2026-12-26
 
 ### Fixed
@@ -284,7 +297,8 @@ details.
 - **0.1.0 / 0.1.1** (2026-09-23) — initial release: SSH terminal, SFTP,
   encrypted keychain, port forwarding, snippets, optional self-hosted sync.
 
-[Unreleased]: https://github.com/WWWorm92/TermSH/compare/v0.10.17...HEAD
+[Unreleased]: https://github.com/WWWorm92/TermSH/compare/v0.10.18...HEAD
+[0.10.18]: https://github.com/WWWorm92/TermSH/compare/v0.10.17...v0.10.18
 [0.10.17]: https://github.com/WWWorm92/TermSH/compare/v0.10.16...v0.10.17
 [0.10.16]: https://github.com/WWWorm92/TermSH/compare/v0.10.15...v0.10.16
 [0.10.15]: https://github.com/WWWorm92/TermSH/compare/v0.10.14...v0.10.15

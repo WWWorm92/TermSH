@@ -91,6 +91,15 @@ function App() {
     });
   }, []);
 
+  const openRemote = useCallback((protocol: "rdp"|"vnc", address: string, port: number, hostId?: string) => {
+    if (!useVaultStore.getState().isUnlocked) {useVaultStore.getState().openUnlockPrompt();return;}
+    const existing = vncTabs.find(tab => (tab.protocol ?? "vnc") === protocol && tab.address === address && tab.port === port && tab.hostId === hostId);
+    if (existing) {setActiveVnc(existing.id);return;}
+    const id=crypto.randomUUID();setVncTabs(t=>[...t,{id,address,port,hostId,protocol}]);setActiveVnc(id);
+  },[vncTabs]);
+  const openRdp = useCallback((address:string,port:number,hostId?:string)=>openRemote("rdp",address,port,hostId),[openRemote]);
+  const openVnc = useCallback((address:string,port:number,hostId?:string)=>openRemote("vnc",address,port,hostId),[openRemote]);
+
   const openHosts = useCallback(() => handleNavChange("hosts"), [handleNavChange]);
   const openTerminal = useCallback(() => handleNavChange("terminal"), [handleNavChange]);
   const openSftp = useCallback(() => handleNavChange("sftp"), [handleNavChange]);
@@ -217,7 +226,7 @@ function App() {
               preventing bogus SIGWINCH resize events (which breaks htop/curses TUIs). */}
           <ErrorBoundary scope="terminal">
             <TerminalWorkspace
-              visible={showTerminal}
+              visible={showTerminal && !activeVnc && !isAppLocked}
               onOpenWorkspaces={openWorkspaces}
             />
           </ErrorBoundary>
@@ -227,17 +236,18 @@ function App() {
               Switches happen in 0ms (1 frame), scroll positions are remembered,
               and inputs/folder drill-downs stay intact. */}
           {visitedTabs.has("workspaces") && (
-            <PageView active={activeNav === "workspaces"} scope="workspaces">
+            <PageView active={!activeVnc && !isAppLocked && activeNav === "workspaces"} scope="workspaces">
               <WorkspaceView onOpenTerminal={openTerminal} />
             </PageView>
           )}
 
           {visitedTabs.has("hosts") && (
-            <PageView active={activeNav === "hosts"} scope="hosts">
+            <PageView active={!activeVnc && !isAppLocked && activeNav === "hosts"} scope="hosts">
               <HostList
+                active={!activeVnc && !isAppLocked && isUnlocked && activeNav === "hosts"}
                 onOpenTerminal={openTerminal}
-                onOpenRdp={(address, port, hostId) => { const id = crypto.randomUUID(); setVncTabs(t => [...t, {id,address,port,hostId,protocol:"rdp"}]); setActiveVnc(id); }}
-                onOpenVnc={(address, port, hostId) => { const id = crypto.randomUUID(); setVncTabs(t => [...t, {id,address,port,hostId}]); setActiveVnc(id); }}
+                onOpenRdp={openRdp}
+                onOpenVnc={openVnc}
                 onOpenSftp={openSftp}
                 onOpenTunnels={openTunnels}
               />
@@ -245,31 +255,31 @@ function App() {
           )}
 
           {visitedTabs.has("sftp") && (
-            <PageView active={activeNav === "sftp"} scope="sftp">
-              <SftpView active={activeNav === "sftp"} />
+            <PageView active={!activeVnc && !isAppLocked && activeNav === "sftp"} scope="sftp">
+              <SftpView active={!activeVnc && !isAppLocked && activeNav === "sftp"} />
             </PageView>
           )}
 
           {visitedTabs.has("keychain") && (
-            <PageView active={activeNav === "keychain"} scope="keychain">
+            <PageView active={!activeVnc && !isAppLocked && activeNav === "keychain"} scope="keychain">
               <KeychainView />
             </PageView>
           )}
 
           {visitedTabs.has("tunnels") && (
-            <PageView active={activeNav === "tunnels"} scope="tunnels">
+            <PageView active={!activeVnc && !isAppLocked && activeNav === "tunnels"} scope="tunnels">
               <TunnelView />
             </PageView>
           )}
 
           {visitedTabs.has("snippets") && (
-            <PageView active={activeNav === "snippets"} scope="snippets">
+            <PageView active={!activeVnc && !isAppLocked && activeNav === "snippets"} scope="snippets">
               <SnippetView />
             </PageView>
           )}
 
           {visitedTabs.has("settings") && (
-            <PageView active={activeNav === "settings"} scope="settings">
+            <PageView active={!activeVnc && !isAppLocked && activeNav === "settings"} scope="settings">
               <SettingsView />
             </PageView>
           )}

@@ -242,12 +242,15 @@ export function Header({
   };
 
   useEffect(() => {
+    let disposed = false;
+    let resizeTimer: ReturnType<typeof setTimeout> | undefined;
     const updateWindowState = async () => {
       try {
         const [maximized, fullscreen] = await Promise.all([
           appWindow.isMaximized().catch(() => false),
           appWindow.isFullscreen().catch(() => false),
         ]);
+        if (disposed) return;
         setIsMaximized(maximized || fullscreen);
         setIsFullscreen(fullscreen);
       } catch {
@@ -257,7 +260,8 @@ export function Header({
 
     updateWindowState();
     const unlistenPromise = appWindow.onResized(() => {
-      updateWindowState();
+      if(resizeTimer)clearTimeout(resizeTimer);
+      resizeTimer=setTimeout(()=>void updateWindowState(),100);
     });
 
     // Global keyboard listeners:
@@ -281,6 +285,8 @@ export function Header({
     window.addEventListener("keydown", handleGlobalKeyDown);
 
     return () => {
+      disposed=true;
+      if(resizeTimer)clearTimeout(resizeTimer);
       unlistenPromise.then((unlisten) => unlisten()).catch(() => {});
       window.removeEventListener("keydown", handleGlobalKeyDown);
     };

@@ -19,6 +19,8 @@ export interface HostListRowProps {
   latencyMs?: number | null;
   isMenuOpen: boolean;
   onConnect: (host: Host) => void;
+  onRdp: (host: Host) => void;
+  onVnc: (host: Host) => void;
   onToggleMenu: (hostId: string) => void;
   onSftp: (e: React.MouseEvent, host: Host) => void;
   onTunnels: () => void;
@@ -35,6 +37,8 @@ export const HostListRow = memo(function HostListRow({
   latencyMs,
   isMenuOpen,
   onConnect,
+  onRdp,
+  onVnc,
   onToggleMenu,
   onSftp,
   onTunnels,
@@ -86,7 +90,7 @@ export const HostListRow = memo(function HostListRow({
       </div>
 
       {/* 2. Column: Host Label / Name */}
-      <div className="w-48 sm:w-56 md:w-64 shrink-0 min-w-0 flex items-center gap-1.5">
+      <div className="w-28 sm:w-40 md:w-56 min-w-0 flex items-center gap-1.5">
         <span className="truncate text-xs font-semibold text-[var(--text-primary)] group-hover:text-[var(--primary)] transition-colors">
           {host.label}
         </span>
@@ -101,7 +105,7 @@ export const HostListRow = memo(function HostListRow({
       </div>
 
       {/* 3. Column: Address (IP & Port) */}
-      <div className="w-40 sm:w-48 md:w-52 shrink-0 min-w-0">
+      <div className="w-28 sm:w-36 md:w-48 min-w-0">
         <span className="block truncate font-mono text-[11px] text-[var(--text-muted)]">
           {host.address}:{host.port}
         </span>
@@ -137,11 +141,13 @@ export const HostListRow = memo(function HostListRow({
 
       {/* 6. Column: Quick Action buttons + 3-dots menu */}
       <div className="flex items-center gap-1 shrink-0 ml-auto" onClick={(e) => e.stopPropagation()}>
+        {host.remote_desktop?.rdp && <button className="rounded px-1.5 py-1 text-[10px] text-[var(--primary)] hover:bg-[var(--surface-high)]" title={t("hosts.remote.connectRdp")} onClick={()=>onRdp(host)}>RDP</button>}
+        {host.remote_desktop?.vnc && <button className="rounded px-1.5 py-1 text-[10px] text-[var(--primary)] hover:bg-[var(--surface-high)]" title={t("hosts.remote.connectVnc")} onClick={()=>onVnc(host)}>VNC</button>}
         {/* Quick action: SFTP */}
         <button
           onClick={(e) => onSftp(e, host)}
           title={t("hosts.sftp")}
-          className="flex h-7 w-7 items-center justify-center rounded-lg text-[var(--text-muted)] opacity-0 group-hover:opacity-100 hover:bg-[var(--surface-high)] hover:text-white transition cursor-pointer"
+          className="flex h-7 w-7 items-center justify-center rounded-lg text-[var(--text-muted)] opacity-80 group-hover:opacity-100 focus-visible:opacity-100 hover:bg-[var(--surface-high)] hover:text-white transition cursor-pointer"
         >
           <FolderOpen size={13} />
         </button>
@@ -151,7 +157,7 @@ export const HostListRow = memo(function HostListRow({
           <button
             onClick={() => onToggleMenu(host.id)}
             title={t("hosts.options")}
-            className="flex h-7 w-7 items-center justify-center rounded-lg text-[var(--text-muted)] opacity-0 group-hover:opacity-100 hover:bg-[var(--surface-high)] hover:text-white transition cursor-pointer"
+            className="flex h-7 w-7 items-center justify-center rounded-lg text-[var(--text-muted)] opacity-80 group-hover:opacity-100 focus-visible:opacity-100 hover:bg-[var(--surface-high)] hover:text-white transition cursor-pointer"
           >
             <MoreVertical size={14} />
           </button>

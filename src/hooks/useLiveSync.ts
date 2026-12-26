@@ -33,6 +33,15 @@ export function useLiveSync() {
     let socket: WebSocket | null = null;
     let reconnectTimeout: ReturnType<typeof setTimeout> | null = null;
     let isDisposed = false;
+    let pulling = false;
+    let pullPending = false;
+    async function queuePull() {
+      pullPending=true;
+      if(pulling)return;
+      pulling=true;
+      try {while(pullPending&&!isDisposed){pullPending=false;await pullRef.current().catch(()=>{});}}
+      finally {pulling=false;}
+    }
 
     function connect() {
       if (isDisposed) return;
@@ -57,9 +66,7 @@ export function useLiveSync() {
           });
           if (remoteUpdate) {
             // One pull fetches the latest state, however many updates arrived.
-            await pullRef.current().catch(() => {
-              // Error is already tracked in store
-            });
+            await queuePull();
           }
         };
 
