@@ -57,22 +57,22 @@ jobs:
           // Configure before plugin resolution, including Gradle's buildSrc build.
           gradle.beforeSettings { settings ->
               settings.pluginManagement.repositories {
-                  maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2/") }
+                  maven { setUrl("https://maven-central.storage-download.googleapis.com/maven2/") }
                   google()
                   gradlePluginPortal()
               }
               settings.dependencyResolutionManagement.repositories {
-                  maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2/") }
+                  maven { setUrl("https://maven-central.storage-download.googleapis.com/maven2/") }
               }
           }
           gradle.allprojects {
               buildscript.repositories {
-                  maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2/") }
+                  maven { setUrl("https://maven-central.storage-download.googleapis.com/maven2/") }
               }
               repositories.whenObjectAdded { repo ->
                   if (repo instanceof org.gradle.api.artifacts.repositories.MavenArtifactRepository &&
-                      repo.url.host == "repo.maven.apache.org") {
-                      repo.url = uri("https://maven-central.storage-download.googleapis.com/maven2/")
+                      repo.url?.host == "repo.maven.apache.org") {
+                      repo.setUrl("https://maven-central.storage-download.googleapis.com/maven2/")
                   }
               }
           }
