@@ -1858,9 +1858,22 @@ mod tests {
         let restored = db.get_host(&h.id).unwrap().unwrap().remote_desktop.unwrap();
         assert_eq!(restored.rdp.unwrap().port, 3390);
         assert_eq!(restored.vnc.unwrap().port, 5901);
-        let bundle = db.export_backup_bundle("test").unwrap();
+        // An export without a vault identity must never restore encrypted credentials.
+        let no_vault = db.export_backup_bundle("test").unwrap();
         let other = Database::open_in_memory().unwrap();
+        other.import_backup_bundle(&no_vault, true).unwrap();
+        let untrusted = other.get_host(&h.id).unwrap().unwrap().remote_desktop.unwrap().rdp.unwrap();
+        assert_eq!(untrusted.port, 3390);
+        assert!(untrusted.credential_id.is_none());
+        assert!(other.get_credential("c-rdp").unwrap().is_none());
+
+        // A normal backup contains the vault identity alongside encrypted credentials.
+        db.set_vault_meta("salt", b"rdp-test-salt").unwrap();
+        db.set_vault_meta("verifier_ciphertext", b"rdp-test-ct").unwrap();
+        db.set_vault_meta("verifier_nonce", b"rdp-test-nonce").unwrap();
+        let bundle = db.export_backup_bundle("test").unwrap();
         other.import_backup_bundle(&bundle, true).unwrap();
+        assert!(other.get_credential("c-rdp").unwrap().is_some());
         assert_eq!(other.get_host(&h.id).unwrap().unwrap().remote_desktop.unwrap().rdp.unwrap().credential_id.as_deref(), Some("c-rdp"));
         db.reset_vault().unwrap();
         let reset = db.get_host(&h.id).unwrap().unwrap().remote_desktop.unwrap().rdp.unwrap();
