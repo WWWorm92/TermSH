@@ -58,7 +58,7 @@ fn retryable_tls_error(error: &io::Error, certificate_seen: bool) -> bool {
     matches!(error.get_ref().and_then(|e| e.downcast_ref::<rustls::Error>()),
         Some(rustls::Error::AlertReceived(
             rustls::AlertDescription::HandshakeFailure | rustls::AlertDescription::ProtocolVersion |
-            rustls::AlertDescription::IllegalParameter | rustls::AlertDescription::UnrecognizedName
+            rustls::AlertDescription::IllegalParameter | rustls::AlertDescription::UnrecognisedName
         )))
 }
 
