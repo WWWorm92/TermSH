@@ -78,6 +78,7 @@ export function RdpView({address, port, hostId, active = true, fullscreen, onTog
         setCandidate(e.fingerprint);
         setStatus("Certificate confirmation required");
       }
+      if (e.event === "status" && e.message && !pendingCert.current) setStatus(e.message);
       if (e.event === "error" && !pendingCert.current) setStatus(e.message || "Connection failed");
       if (e.event === "closed") { session.current = null; live.current = false; queue.current = []; pressed.current.clear(); setConnected(false); setBusy(false); setShowForm(!pendingCert.current); setStatus(s => s === "Connected" ? "Disconnected" : s); }
     });
@@ -130,10 +131,10 @@ export function RdpView({address, port, hostId, active = true, fullscreen, onTog
       autoAttempted.current = true; void connect();
     }
   }, [ready, active, autoEligible]);
-  const statusKey: Record<string,string> = {"Connected":"connected","Connecting…":"connecting","Disconnected":"disconnected","Certificate confirmation required":"certificateRequired","Certificate rejected":"certificateRejected","Connection failed":"connectionFailed"};
+  const statusKey: Record<string,string> = {"Connected":"connected","Connecting…":"connecting","Disconnected":"disconnected","Certificate confirmation required":"certificateRequired","Certificate rejected":"certificateRejected","Connection failed":"connectionFailed","Retrying secure TLS 1.2 compatibility mode":"tlsCompatibility"};
   const displayStatus=statusKey[status]?t("hosts.remote."+statusKey[status]):status;
   const toolbarButton="rounded-md border border-[var(--border)] bg-[var(--surface-container)] px-2.5 py-1 text-xs hover:bg-[var(--surface-high)]";
-  const canReconnect=showForm && autoEligible && status==="Disconnected" && !manualForm;
+  const canReconnect=showForm && autoEligible && (status==="Disconnected" || status.startsWith("TLS handshake")) && !manualForm;
   return <div className="flex h-full min-h-0 flex-col gap-2 p-2">
     <div className="flex flex-wrap items-center gap-2">
       <span>RDP · {address}:{port} · {displayStatus}</span>

@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.10.22] - 2026-12-26
+
+- RDP: retry a pre-certificate TLS reset/protocol alert once with a fresh RDP negotiation, TLS 1.2 and no SNI. Certificate validation, pinning and NLA remain enabled; never retry certificate or login errors.
+- Show a localized compatibility-retry status and retain the saved-credential reconnect action after TLS failures.
+
 ## [0.10.21] - 2026-12-26
 
 - Android ARM64 signed release channel restored from the main branch; RDP runs natively in-process with bounded frame rate and resolution, VNC uses the existing binary transport.

@@ -2,6 +2,7 @@ import type { hostsEn } from "../en/hosts";
 
 export const hostsZh: typeof hostsEn = {
   remote: {
+    tlsCompatibility: "正在以安全的 TLS 1.2 兼容模式重试…",
     keyboard: "键盘",
     rightClick: "右键",
     leftClick: "左键",

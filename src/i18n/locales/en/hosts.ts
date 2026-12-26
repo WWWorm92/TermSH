@@ -1,5 +1,6 @@
 export const hostsEn = {
   remote: {
+    tlsCompatibility: "Retrying secure TLS 1.2 compatibility mode…",
     keyboard: "Keyboard",
     rightClick: "Right click",
     leftClick: "Left click",

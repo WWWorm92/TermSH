@@ -1,5 +1,6 @@
 export const hostsRu = {
   remote: {
+    tlsCompatibility: "Повторное безопасное подключение (TLS 1.2)…",
     keyboard: "Клавиатура",
     rightClick: "Правая кнопка",
     leftClick: "Левая кнопка",
