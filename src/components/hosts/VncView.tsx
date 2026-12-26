@@ -1,10 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { useTranslation } from "react-i18next";
+import { api } from "../../lib/api";
+import { useHostStore } from "../../stores/useHostStore";
 import { openVncTransport } from "../../lib/vncTransport";
 import { RfbClient } from "../../lib/rfbClient";
 import { keyEvent, pointerEvent } from "../../lib/rfbMessages";
 
-type Props = { address: string; port: number; onClose: () => void };
+type Props = { address: string; port: number; hostId?: string; onClose: () => void };
 const special: Record<string, number> = { Backspace:0xff08, Tab:0xff09, Enter:0xff0d, Escape:0xff1b, Delete:0xffff, Home:0xff50, End:0xff57, ArrowLeft:0xff51, ArrowUp:0xff52, ArrowRight:0xff53, ArrowDown:0xff54, PageUp:0xff55, PageDown:0xff56, Insert:0xff63, Shift:0xffe1, Control:0xffe3, Alt:0xffe9, Meta:0xffeb };
 function keysym(key: string) {
   if (special[key]) return special[key];
@@ -13,7 +16,10 @@ function keysym(key: string) {
   const n = key.codePointAt(0)!;
   return n <= 255 ? n : 0x01000000 | n;
 }
-export function VncView({ address, port, onClose }: Props) {
+export function VncView({ address, port, hostId, onClose }: Props) {
+  const { t } = useTranslation();
+  const saved = useHostStore(s => s.hosts.find(h => h.id === hostId && h.address === address)?.remote_desktop?.vnc);
+  const profile = saved?.port === port ? saved : undefined;
   const canvas = useRef<HTMLCanvasElement>(null);
   const transport = useRef<Awaited<ReturnType<typeof openVncTransport>> | null>(null);
   const [password, setPassword] = useState("");
@@ -51,8 +57,8 @@ export function VncView({ address, port, onClose }: Props) {
   return <div className="flex h-full min-h-0 flex-col gap-2 p-2 bg-[var(--canvas)]">
     <div className="flex flex-wrap items-center gap-2 text-xs">
       <span>{address}:{port} · {status}</span>
-      <form className="flex gap-2" onSubmit={e=>{e.preventDefault(); if (status === "Connecting…" || status === "Connected") return; secret.current=password; setPassword(""); setAttempt(n=>n+1);}}>
-        <input type="password" autoComplete="off" value={password} onChange={e=>setPassword(e.target.value)} placeholder="VNC password" className="rounded border border-[var(--border)] bg-[var(--surface-container)] p-1"/>
+      <form className="flex gap-2" onSubmit={async e=>{e.preventDefault(); if (status === "Connecting…" || status === "Connected") return; setStatus("Connecting…"); try { secret.current=password || (hostId && profile?.credential_id ? await api.getRemotePassword(hostId,"vnc",address,port) ?? "" : ""); setPassword(""); setAttempt(n=>n+1); } catch(error) { secret.current=""; setStatus(String(error)); }}}>
+        <input type="password" autoComplete="off" value={password} onChange={e=>setPassword(e.target.value)} placeholder={profile?.credential_id ? t("hosts.remote.useSavedPassword") : "VNC password"} className="rounded border border-[var(--border)] bg-[var(--surface-container)] p-1"/>
         <button type="submit" disabled={status === "Connecting…" || status === "Connected"}>Connect</button>
       </form>
       <button onClick={onClose}>Close</button>
