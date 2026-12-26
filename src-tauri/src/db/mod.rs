@@ -172,6 +172,7 @@ impl Database {
         let _ = conn.execute("ALTER TABLE hosts ADD COLUMN os_icon TEXT", []);
         // v0.5.0: bastion / jump host proxyjump
         let _ = conn.execute("ALTER TABLE hosts ADD COLUMN jump_host_id TEXT", []);
+        let _ = conn.execute("ALTER TABLE hosts ADD COLUMN remote_desktop TEXT", []);
         // folders updated_at
         let _ = conn.execute("ALTER TABLE folders ADD COLUMN updated_at TEXT NOT NULL DEFAULT ''", []);
         let _ = conn.execute("UPDATE folders SET updated_at = created_at WHERE updated_at = ''", []);
@@ -239,7 +240,7 @@ impl Database {
     pub fn list_hosts(&self) -> Result<Vec<Host>> {
         let conn = self.conn.lock();
         let mut stmt = conn.prepare(
-            "SELECT id, folder_id, label, address, port, username, auth_method, credential_id, tags, last_connected_at, os_icon, jump_host_id, created_at, updated_at FROM hosts ORDER BY label ASC"
+            "SELECT id, folder_id, label, address, port, username, auth_method, credential_id, tags, last_connected_at, os_icon, jump_host_id, created_at, updated_at, remote_desktop FROM hosts ORDER BY label ASC"
         )?;
 
         let hosts = stmt.query_map([], |row| {
@@ -260,6 +261,7 @@ impl Database {
                 jump_host_id: row.get(11)?,
                 created_at: row.get(12)?,
                 updated_at: row.get(13)?,
+                remote_desktop: row.get::<_, Option<String>>(14)?.and_then(|v| serde_json::from_str(&v).ok()),
             })
         })?.filter_map(|r| r.ok()).collect();
 
@@ -269,7 +271,7 @@ impl Database {
     pub fn get_host(&self, id: &str) -> Result<Option<Host>> {
         let conn = self.conn.lock();
         let mut stmt = conn.prepare(
-            "SELECT id, folder_id, label, address, port, username, auth_method, credential_id, tags, last_connected_at, os_icon, jump_host_id, created_at, updated_at FROM hosts WHERE id = ?1"
+            "SELECT id, folder_id, label, address, port, username, auth_method, credential_id, tags, last_connected_at, os_icon, jump_host_id, created_at, updated_at, remote_desktop FROM hosts WHERE id = ?1"
         )?;
 
         let mut rows = stmt.query(params![id])?;
@@ -291,6 +293,7 @@ impl Database {
                 jump_host_id: row.get(11)?,
                 created_at: row.get(12)?,
                 updated_at: row.get(13)?,
+                remote_desktop: row.get::<_, Option<String>>(14)?.and_then(|v| serde_json::from_str(&v).ok()),
             }))
         } else {
             Ok(None)
@@ -302,8 +305,8 @@ impl Database {
         let tags_str = serde_json::to_string(&host.tags).unwrap_or_else(|_| "[]".to_string());
 
         conn.execute(
-            "INSERT INTO hosts (id, folder_id, label, address, port, username, auth_method, credential_id, tags, last_connected_at, os_icon, jump_host_id, created_at, updated_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)
+            "INSERT INTO hosts (id, folder_id, label, address, port, username, auth_method, credential_id, tags, last_connected_at, os_icon, jump_host_id, created_at, updated_at, remote_desktop)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)
              ON CONFLICT(id) DO UPDATE SET
                 folder_id=excluded.folder_id,
                 label=excluded.label,
@@ -315,6 +318,7 @@ impl Database {
                 tags=excluded.tags,
                 os_icon=COALESCE(excluded.os_icon, hosts.os_icon),
                 jump_host_id=excluded.jump_host_id,
+                remote_desktop=CASE WHEN excluded.remote_desktop IS NOT NULL THEN excluded.remote_desktop WHEN excluded.address=hosts.address THEN hosts.remote_desktop ELSE NULL END,
                 updated_at=excluded.updated_at",
             params![
                 host.id,
@@ -331,6 +335,7 @@ impl Database {
                 host.jump_host_id,
                 host.created_at,
                 host.updated_at,
+                host.remote_desktop.as_ref().map(|settings| serde_json::to_string(settings).expect("remote desktop settings are serializable")),
             ],
         )?;
 
@@ -503,8 +508,24 @@ impl Database {
         Ok(list)
     }
 
+    /// Only remove anonymous secrets that are no longer linked by any host.
+    pub fn delete_unused_remote_credential(&self, id: &str) -> Result<()> {
+        let conn = self.conn.lock();
+        let unused: bool = conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM credentials WHERE id=?1 AND name='' AND kind='password')
+             AND NOT EXISTS(SELECT 1 FROM hosts WHERE credential_id=?1
+                OR json_extract(remote_desktop, '$.rdp.credential_id')=?1
+                OR json_extract(remote_desktop, '$.vnc.credential_id')=?1)",
+            params![id], |row| row.get(0)
+        )?;
+        if unused { self.delete_credential(id)?; }
+        Ok(())
+    }
+
     pub fn delete_credential(&self, id: &str) -> Result<()> {
         let conn = self.conn.lock();
+        conn.execute("UPDATE hosts SET remote_desktop=json_remove(remote_desktop, '$.rdp.credential_id') WHERE json_extract(remote_desktop, '$.rdp.credential_id')=?1", params![id])?;
+        conn.execute("UPDATE hosts SET remote_desktop=json_remove(remote_desktop, '$.vnc.credential_id') WHERE json_extract(remote_desktop, '$.vnc.credential_id')=?1", params![id])?;
         conn.execute("DELETE FROM credentials WHERE id = ?1", params![id])?;
         let now = chrono::Utc::now().to_rfc3339();
         let _ = conn.execute(
@@ -1255,7 +1276,7 @@ impl Database {
         conn.execute_batch(
             "DELETE FROM credentials;
              DELETE FROM vault_meta;
-             UPDATE hosts SET credential_id = NULL;",
+             UPDATE hosts SET credential_id = NULL, remote_desktop = CASE WHEN remote_desktop IS NULL THEN NULL ELSE json_remove(remote_desktop, '$.rdp.credential_id', '$.vnc.credential_id') END;",
         )?;
         Ok(())
     }
@@ -1527,6 +1548,15 @@ impl Database {
             if let Some(ref cid) = host.credential_id {
                 if self.get_credential(cid)?.is_none() {
                     host.credential_id = None;
+                }
+            }
+            if let Some(settings) = &mut host.remote_desktop {
+                for profile in [&mut settings.rdp, &mut settings.vnc].into_iter().flatten() {
+                    if let Some(cid) = &profile.credential_id {
+                        if self.get_credential(cid)?.filter(|c| c.kind == "password").is_none() {
+                            profile.credential_id = None;
+                        }
+                    }
                 }
             }
             self.save_host(&host)?;
@@ -1803,9 +1833,52 @@ mod tests {
             last_connected_at: None,
             os_icon: None,
             jump_host_id: None,
+            remote_desktop: None,
             created_at: T0.into(),
             updated_at: T1.into(),
         }
+    }
+
+    #[test]
+    fn remote_desktop_settings_roundtrip_and_reset() {
+        use crate::db::models::{RemoteDesktopSettings, RemoteDesktopProfile};
+        let db = Database::open_in_memory().unwrap();
+        let mut h = host("h-rdp", None, None);
+        let mut secret = credential("c-rdp");
+        secret.name.clear();
+        secret.kind = "password".into();
+        db.save_credential(&secret).unwrap();
+        h.remote_desktop = Some(RemoteDesktopSettings {
+            rdp: Some(RemoteDesktopProfile { port: 3390, username: "user".into(), credential_id: Some(secret.id.clone()) }),
+            vnc: Some(RemoteDesktopProfile { port: 5901, username: String::new(), credential_id: None }),
+        });
+        db.save_host(&h).unwrap();
+        db.delete_unused_remote_credential(&secret.id).unwrap();
+        assert!(db.get_credential(&secret.id).unwrap().is_some());
+        let restored = db.get_host(&h.id).unwrap().unwrap().remote_desktop.unwrap();
+        assert_eq!(restored.rdp.unwrap().port, 3390);
+        assert_eq!(restored.vnc.unwrap().port, 5901);
+        // An export without a vault identity must never restore encrypted credentials.
+        let no_vault = db.export_backup_bundle("test").unwrap();
+        let other = Database::open_in_memory().unwrap();
+        other.import_backup_bundle(&no_vault, true).unwrap();
+        let untrusted = other.get_host(&h.id).unwrap().unwrap().remote_desktop.unwrap().rdp.unwrap();
+        assert_eq!(untrusted.port, 3390);
+        assert!(untrusted.credential_id.is_none());
+        assert!(other.get_credential("c-rdp").unwrap().is_none());
+
+        // A normal backup contains the vault identity alongside encrypted credentials.
+        db.set_vault_meta("salt", b"rdp-test-salt").unwrap();
+        db.set_vault_meta("verifier_ciphertext", b"rdp-test-ct").unwrap();
+        db.set_vault_meta("verifier_nonce", b"rdp-test-nonce").unwrap();
+        let bundle = db.export_backup_bundle("test").unwrap();
+        other.import_backup_bundle(&bundle, true).unwrap();
+        assert!(other.get_credential("c-rdp").unwrap().is_some());
+        assert_eq!(other.get_host(&h.id).unwrap().unwrap().remote_desktop.unwrap().rdp.unwrap().credential_id.as_deref(), Some("c-rdp"));
+        db.reset_vault().unwrap();
+        let reset = db.get_host(&h.id).unwrap().unwrap().remote_desktop.unwrap().rdp.unwrap();
+        assert_eq!(reset.port, 3390);
+        assert!(reset.credential_id.is_none());
     }
 
     fn port_forward(id: &str, host_id: &str) -> PortForwardRule {

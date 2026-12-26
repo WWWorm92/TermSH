@@ -1,5 +1,5 @@
 use anyhow::{Context, Result};
-use ironrdp::{connector, pdu::{gcc::KeyboardType, rdp::{capability_sets::MajorPlatformType, client_info::{PerformanceFlags, TimezoneInfo}}}};
+use ironrdp::{connector, pdu::{gcc::{ConnectionType, KeyboardType, RdpVersion}, rdp::{capability_sets::MajorPlatformType, client_info::{PerformanceFlags, TimezoneInfo}}}};
 use serde::Deserialize;
 use std::{io::{self, BufRead, Read, Write}, net::{TcpStream, ToSocketAddrs}, sync::Arc, time::Duration};
 use x509_cert::der::Decode;
@@ -47,20 +47,27 @@ fn connect(req: Request) -> Result<()> {
     let local = tcp.local_addr()?;
     let config = connector::Config {
         credentials: connector::Credentials::UsernamePassword { username: req.username, password: req.password },
-        domain: req.domain, enable_tls: true, enable_credssp: true,
-        keyboard_type: KeyboardType::IbmEnhanced, keyboard_subtype: 0, keyboard_layout: 0,
-        keyboard_functional_keys_count: 12, ime_file_name: String::new(), dig_product_id: String::new(),
+        domain: req.domain, enable_tls: true, enable_credssp: true, enable_standard_rdp_security: false,
+        keyboard_type: KeyboardType::IBM_ENHANCED, keyboard_subtype: 0, keyboard_layout: 0,
+        keyboard_functional_keys_count: 12, connection_type: ConnectionType::Lan, ime_file_name: String::new(), dig_product_id: String::new(),
         desktop_size: connector::DesktopSize { width: 1280, height: 720 },
-        bitmap: None, client_build: 0, client_name: "TermSH".into(), client_dir: String::new(),
+        monitor_layout: None, bitmap: None, client_build: 0, client_name: "TermSH".into(), client_dir: String::new(),
         platform: if cfg!(windows) { MajorPlatformType::WINDOWS } else { MajorPlatformType::UNIX },
-        enable_server_pointer: false, request_data: None, autologon: true, enable_audio_playback: false,
-        compression_type: None, pointer_software_rendering: true, multitransport_flags: None,
-        performance_flags: PerformanceFlags::default(), desktop_scale_factor: 0, hardware_id: None,
-        license_cache: None, timezone_info: TimezoneInfo::default(), alternate_shell: String::new(), work_dir: String::new(),
+        enable_server_pointer: false, request_data: None, autologon: true, enable_audio_playback: false, enable_audio_capture: false, redirect_multiple_audio_devices: false, audio_playback_mode: None,
+        compression_type: None, pointer_software_rendering: true, multitransport_flags: None, support_dyn_vc_gfx_protocol: true, rdp_version: RdpVersion::V5_PLUS,
+        performance_flags: PerformanceFlags::default(), desktop_scale_factor: 0, desktop_physical_size: None, desktop_orientation: None, device_scale_factor: None, monitor_extended_layout: None, relative_mouse_input: false, hardware_id: None,
+        license_cache: None, timezone_info: TimezoneInfo::default(), dynamic_time_zone: None, alternate_shell: String::new(), work_dir: String::new(), remote_application_mode: false, rail_support_level: ironrdp::pdu::rdp::capability_sets::RailSupportLevel::empty(),
     };
     let mut framed = ironrdp_blocking::Framed::new(tcp);
-    let mut connector = connector::ClientConnector::new(config, local);
-    let upgrade = ironrdp_blocking::connect_begin(&mut framed, &mut connector)?;
+    // GNOME Remote Desktop requires the graphics pipeline; register the real DVC
+    // processor before advertising it. Without an H.264 decoder it negotiates
+    // the non-AVC graphics codecs (including RemoteFX Progressive).
+    struct EgfxHandler;
+    impl ironrdp_egfx::client::GraphicsPipelineHandler for EgfxHandler {}
+    let gfx = ironrdp_egfx::client::GraphicsPipelineClient::new(Box::new(EgfxHandler), None);
+    let channels = ironrdp::dvc::DrdynvcClient::new().with_dynamic_channel(gfx);
+    let mut connector = connector::ClientConnector::new(config, local).with_static_channel(channels);
+    let upgrade = ironrdp_blocking::connect_begin(&mut framed, &mut connector).context("RDP negotiation")?;
     let roots = Arc::new(rustls::RootCertStore::from_iter(webpki_roots::TLS_SERVER_ROOTS.iter().cloned()));
     let provider = Arc::new(rustls::crypto::ring::default_provider());
     let standard = rustls::client::WebPkiServerVerifier::builder_with_provider(roots.clone(), provider.clone()).build()?;
@@ -74,15 +81,19 @@ fn connect(req: Request) -> Result<()> {
     tls.resumption = rustls::client::Resumption::disabled();
     let name = rustls::pki_types::ServerName::try_from(req.host.clone())?;
     let mut stream = rustls::StreamOwned::new(rustls::ClientConnection::new(Arc::new(tls), name)?, framed.into_inner_no_leftover());
-    stream.flush()?;
+    stream.flush().context("TLS handshake")?;
     let cert = stream.conn.peer_certificates().and_then(|c| c.first()).context("Missing server certificate")?;
     let cert = x509_cert::Certificate::from_der(cert.as_ref())?;
     let key = cert.tbs_certificate.subject_public_key_info.subject_public_key.as_bytes().context("Invalid public key")?.to_vec();
     let upgraded = ironrdp_blocking::mark_as_upgraded(upgrade, &mut connector);
     let mut framed = ironrdp_blocking::Framed::new(stream);
     let mut network = sspi::network_client::reqwest_network_client::ReqwestNetworkClient;
-    let result = ironrdp_blocking::connect_finalize(upgraded, connector, &mut framed, &mut network, req.host.into(), key, None)?;
+    let result = ironrdp_blocking::connect_finalize(upgraded, connector, &mut framed, &mut network, req.host.into(), key, None)
+        .and_then(connector::ConnectionOutcome::into_connected).context("RDP authentication and activation")?;
     println!("{}", serde_json::json!({"event":"connected","width":result.desktop_size.width,"height":result.desktop_size.height}));
+    io::stdout().flush()?;
+    // Idle desktops need not send packets every 15 seconds.
+    framed.get_inner_mut().0.sock.set_read_timeout(None)?;
     use ironrdp::session::{ActiveStageBuilder, ActiveStageOutput, image::DecodedImage};
     let mut image = DecodedImage::new(ironrdp::graphics::image_processing::PixelFormat::RgbA32, result.desktop_size.width, result.desktop_size.height);
     let mut stage = ActiveStageBuilder {
@@ -92,8 +103,8 @@ fn connect(req: Request) -> Result<()> {
         enable_server_pointer: result.enable_server_pointer, pointer_software_rendering: result.pointer_software_rendering,
     }.build();
     loop {
-        let (action, payload) = framed.read_pdu()?;
-        for output in stage.process(&mut image, action, &payload)? {
+        let (action, payload) = framed.read_pdu().context("Read active-session RDP packet")?;
+        for output in stage.process(&mut image, action, &payload, framed.last_read_at()).context("Process RDP graphics or channel packet")? {
             match output {
                 ActiveStageOutput::ResponseFrame(frame) => framed.write_all(&frame)?,
                 ActiveStageOutput::GraphicsUpdate(_) => {
@@ -119,7 +130,8 @@ fn main() {
         connect(request)
     })();
     if let Err(error) = result {
-        println!("{}", serde_json::json!({"event":"error","message":error.to_string()}));
+        println!("{}", serde_json::json!({"event":"error","message":format!("{error:#}")}));
+        let _ = io::stdout().flush();
         std::process::exit(1);
     }
 }

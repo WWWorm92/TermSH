@@ -41,8 +41,8 @@ const PING_INTERVAL_MS = 60000;
 
 interface HostListProps {
   onOpenTerminal?: () => void;
-  onOpenRdp?: (address: string, port: number) => void;
-  onOpenVnc?: (address: string, port: number) => void;
+  onOpenRdp?: (address: string, port: number, hostId?: string) => void;
+  onOpenVnc?: (address: string, port: number, hostId?: string) => void;
   onOpenSftp: () => void;
   onOpenTunnels: () => void;
 }
@@ -794,7 +794,7 @@ export function HostList({ onOpenTerminal, onOpenSftp, onOpenTunnels, onOpenVnc,
                 Service discovery · RDP/VNC handshake
               </div>
               <div className="flex flex-wrap gap-1 px-2.5 py-1">
-                {([["SSH", contextMenu.host.port || 22], ["RDP", 3389], ["RDP", 3390], ["VNC", 5900], ["HTTP", 80], ["HTTPS", 443]] as const).map(([label, port]) => {
+                {([["SSH", contextMenu.host.port || 22], ["RDP", contextMenu.host.remote_desktop?.rdp?.port ?? 3389], ["RDP", (contextMenu.host.remote_desktop?.rdp?.port === 3390 ? 3389 : 3390)], ["VNC", contextMenu.host.remote_desktop?.vnc?.port ?? 5900], ["HTTP", 80], ["HTTPS", 443]] as const).map(([label, port]) => {
                   const status = remotePorts[contextMenu.host!.id]?.[port];
                   const desktop = label === "RDP" || label === "VNC";
                   const verified = remoteProtocols[contextMenu.host!.id]?.[port];
@@ -808,11 +808,11 @@ export function HostList({ onOpenTerminal, onOpenSftp, onOpenTunnels, onOpenVnc,
                 <RefreshCw size={13} /> Refresh TCP status
               </button>
               <div className="my-1 h-px bg-[var(--border)]" />
-              <button onClick={() => { onOpenVnc?.(contextMenu.host!.address, 5900); setContextMenu(null); }} className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 hover:bg-[var(--surface-container)]">
-                Connect VNC
+              <button onClick={() => { onOpenVnc?.(contextMenu.host!.address, contextMenu.host!.remote_desktop?.vnc?.port ?? 5900, contextMenu.host!.id); setContextMenu(null); }} className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 hover:bg-[var(--surface-container)]">
+                {t("hosts.remote.connectVnc")} · {contextMenu.host!.remote_desktop?.vnc?.port ?? 5900}
               </button>
-              {onOpenRdp && [3389, 3390].map(port => <button key={port} onClick={() => { onOpenRdp(contextMenu.host!.address, port); setContextMenu(null); }} className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 hover:bg-[var(--surface-container)]">
-                Connect RDP · {port}
+              {onOpenRdp && [...new Set([contextMenu.host!.remote_desktop?.rdp?.port ?? 3389, 3389, 3390])].map(port => <button key={port} onClick={() => { onOpenRdp(contextMenu.host!.address, port, contextMenu.host!.id); setContextMenu(null); }} className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 hover:bg-[var(--surface-container)]">
+                {t("hosts.remote.connectRdp")} · {port}
               </button>)}
               {/* Connect SSH (New Tab) */}
               <button

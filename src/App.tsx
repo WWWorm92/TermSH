@@ -66,7 +66,7 @@ function PageView({
 }
 
 function App() {
-  const [vncTabs, setVncTabs] = useState<{id:string; address:string; port:number; protocol?: "rdp" | "vnc"}[]>([]);
+  const [vncTabs, setVncTabs] = useState<{id:string; address:string; port:number; hostId?: string; protocol?: "rdp" | "vnc"}[]>([]);
   const [activeVnc, setActiveVnc] = useState<string | null>(null);
   const [activeNav, setActiveNav] = useState<ActiveTab>("hosts");
   const [visitedTabs, setVisitedTabs] = useState<Set<ActiveTab>>(() => new Set(["hosts"]));
@@ -185,7 +185,7 @@ function App() {
 
         {/* Viewport Content Area */}
         <main className="relative flex flex-1 overflow-hidden bg-[var(--canvas)]">
-          {isUnlocked && !isAppLocked && vncTabs.map(t => <div key={t.id} className="absolute inset-0 z-20 bg-[var(--canvas)]" style={{visibility:activeVnc===t.id?"visible":"hidden",pointerEvents:activeVnc===t.id?"auto":"none"}}><ErrorBoundary scope="vnc"><RemoteView protocol={t.protocol} address={t.address} port={t.port} onClose={() => {setVncTabs(ts=>ts.filter(x=>x.id!==t.id));setActiveVnc(a=>a===t.id?null:a);}} /></ErrorBoundary></div>)}
+          {isUnlocked && !isAppLocked && vncTabs.map(t => <div key={t.id} className="absolute inset-0 z-20 bg-[var(--canvas)]" style={{visibility:activeVnc===t.id?"visible":"hidden",pointerEvents:activeVnc===t.id?"auto":"none"}}><ErrorBoundary scope="vnc"><RemoteView protocol={t.protocol} address={t.address} port={t.port} hostId={t.hostId} onClose={() => {setVncTabs(ts=>ts.filter(x=>x.id!==t.id));setActiveVnc(a=>a===t.id?null:a);}} /></ErrorBoundary></div>)}
           {/* Terminal sessions stay mounted and retain their layout geometry (never collapse to 0x0),
               preventing bogus SIGWINCH resize events (which breaks htop/curses TUIs). */}
           <ErrorBoundary scope="terminal">
@@ -209,8 +209,8 @@ function App() {
             <PageView active={activeNav === "hosts"} scope="hosts">
               <HostList
                 onOpenTerminal={openTerminal}
-                onOpenRdp={(address, port) => { const id = crypto.randomUUID(); setVncTabs(t => [...t, {id,address,port,protocol:"rdp"}]); setActiveVnc(id); }}
-                onOpenVnc={(address, port) => { const id = crypto.randomUUID(); setVncTabs(t => [...t, {id,address,port}]); setActiveVnc(id); }}
+                onOpenRdp={(address, port, hostId) => { const id = crypto.randomUUID(); setVncTabs(t => [...t, {id,address,port,hostId,protocol:"rdp"}]); setActiveVnc(id); }}
+                onOpenVnc={(address, port, hostId) => { const id = crypto.randomUUID(); setVncTabs(t => [...t, {id,address,port,hostId}]); setActiveVnc(id); }}
                 onOpenSftp={openSftp}
                 onOpenTunnels={openTunnels}
               />
@@ -274,4 +274,4 @@ function App() {
 
 export default App;
 
-function RemoteView({protocol, ...props}: {protocol?: "rdp" | "vnc"; address:string; port:number; onClose:()=>void}) { return protocol === "rdp" ? <RdpView {...props}/> : <VncView {...props}/>; }
+function RemoteView({protocol, ...props}: {protocol?: "rdp" | "vnc"; address:string; port:number; hostId?:string; onClose:()=>void}) { return protocol === "rdp" ? <RdpView {...props}/> : <VncView {...props}/>; }

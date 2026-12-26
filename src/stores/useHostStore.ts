@@ -54,11 +54,13 @@ export const useHostStore = create<HostState>((set, get) => ({
     const current = (state: HostState) => probeGeneration.get(host.id) === generation && state.hosts.some(h => h.id === host.id && h.address === host.address && h.port === host.port);
     set(state => ({ remotePorts: { ...state.remotePorts, [host.id]: {} }, remoteProtocols: { ...state.remoteProtocols, [host.id]: {} } }));
     try {
-      const ports = [...new Set([host.port, 22, 3389, 3390, 5900, 80, 443])].filter(p => Number.isInteger(p) && p > 0 && p <= 65535);
+      const ports = [...new Set([host.port, host.remote_desktop?.rdp?.port ?? 3389, host.remote_desktop?.vnc?.port ?? 5900, 22, 3389, 3390, 5900, 80, 443])].filter(p => Number.isInteger(p) && p > 0 && p <= 65535);
       const results = await invoke<[number, boolean][]>("probe_remote_ports", { address: host.address, ports });
       set(state => current(state) ? { remotePorts: { ...state.remotePorts, [host.id]: Object.fromEntries(results) } } : state);
-      await Promise.all(results.filter(([port, open]) => open && [3389, 3390, 5900].includes(port)).map(async ([port]) => {
-        const verified = await invoke<boolean>("identify_remote_desktop", { address: host.address, port, protocol: port === 5900 ? "vnc" : "rdp" });
+      const rdpPort = host.remote_desktop?.rdp?.port ?? 3389;
+      const vncPort = host.remote_desktop?.vnc?.port ?? 5900;
+      await Promise.all(results.filter(([port, open]) => open && [3389, 3390, 5900, rdpPort, vncPort].includes(port)).map(async ([port]) => {
+        const verified = await invoke<boolean>("identify_remote_desktop", { address: host.address, port, protocol: port === vncPort || (port === 5900 && port !== rdpPort) ? "vnc" : "rdp" });
         set(state => current(state) ? { remoteProtocols: { ...state.remoteProtocols, [host.id]: { ...state.remoteProtocols[host.id], [port]: verified } } } : state);
       }));
     } catch (e) { console.warn("Endpoint discovery failed", e); }

@@ -4,10 +4,11 @@ version = "0.1.0"
 edition = "2021"
 
 [dependencies]
-ironrdp = { version = "=0.17.0", features = ["connector", "session", "graphics"] }
+ironrdp = { version = "=0.19.0", features = ["connector", "session", "graphics", "dvc"] }
 anyhow = "1"
-ironrdp-blocking = "0.10"
-sspi = { version = "0.21", features = ["network_client"] }
+ironrdp-blocking = "=0.14.0"
+ironrdp-egfx = "=0.6.0"
+sspi = { version = "0.24", features = ["network_client"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 x509-cert = { version = "0.2", features = ["std"] }
 webpki-roots = "1"

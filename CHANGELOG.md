@@ -11,6 +11,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Saved remote desktop profiles** — configure separate RDP and VNC ports and credentials in collapsible host editor sections. Passwords are stored in the encrypted vault and reused when connecting to the configured endpoint.
+
 - **Russian interface** — choose Русский in Settings → General to use Termimus
   in Russian. The Quick Connect dialog, update notice and lock screen are now
   translated in every language too. (#97)
@@ -44,6 +46,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   highlighting cannot run at all. (#93)
 
 ### Fixed
+
+- **RDP compatibility** — add graphics-channel negotiation for newer GNOME Remote Desktop servers, report the failed connection stage, and keep the RDP worker window hidden on Windows.
 
 - **macOS: connections to local network hosts** — Termimus now asks for the
   macOS Local Network permission, so SSH, SFTP and tunnels to LAN hosts no

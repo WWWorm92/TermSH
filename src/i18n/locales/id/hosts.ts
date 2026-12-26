@@ -1,6 +1,15 @@
 import type { hostsEn } from "../en/hosts";
 
 export const hostsId: typeof hostsEn = {
+  remote: {
+    saveProfile: "Simpan pengaturan koneksi",
+    passwordSaved: "Kata sandi tersimpan — kosongkan untuk mempertahankan",
+    clearPassword: "Hapus kata sandi tersimpan",
+    invalidPort: "Masukkan port dari 1 hingga 65535",
+    connectRdp: "Hubungkan RDP",
+    connectVnc: "Hubungkan VNC",
+    useSavedPassword: "Gunakan kata sandi tersimpan",
+  },
   title: "Host & Server",
   subtitle: "Atur host SSH, konfigurasi bastion dan identitas, hubungkan dalam satu klik.",
   newHost: "Host Baru",

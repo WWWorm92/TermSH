@@ -16,10 +16,18 @@ import {
 import { useTranslation } from "react-i18next";
 import { useHostStore } from "../../stores/useHostStore";
 import { useKeychainStore } from "../../stores/useKeychainStore";
-import { api, HostInput } from "../../lib/api";
+import { api, HostInput, RemoteDesktopProfile, RemoteDesktopProfileInput } from "../../lib/api";
 import { DistroBadge, DISTRO_OPTIONS } from "./DistroBadge";
 import { CustomSelect } from "../ui/CustomSelect";
 import { buildFolderTree, flattenFolderTree } from "../../lib/folderTree";
+
+type RemoteDraft = { enabled: boolean; port: string; username: string; password: string; clearPassword: boolean };
+function remoteDraft(profile: RemoteDesktopProfile | null | undefined, defaultPort: number): RemoteDraft {
+  return { enabled: !!profile, port: String(profile?.port ?? defaultPort), username: profile?.username ?? "", password: "", clearPassword: false };
+}
+function remoteInput(draft: RemoteDraft): RemoteDesktopProfileInput | null {
+  return draft.enabled ? { port: Number(draft.port), username: draft.username.trim(), password: draft.clearPassword ? "" : draft.password || undefined } : null;
+}
 
 interface HostModalProps {
   onOpenKeychain?: () => void;
@@ -48,6 +56,8 @@ export function HostModal({ onOpenKeychain }: HostModalProps = {}) {
   const [username, setUsername] = useState("root");
   const [authMethod, setAuthMethod] = useState<"password" | "private_key" | "agent">("password");
   const [secret, setSecret] = useState("");
+  const [rdp, setRdp] = useState(() => remoteDraft(null, 3389));
+  const [vnc, setVnc] = useState(() => remoteDraft(null, 5900));
   const [tagInput, setTagInput] = useState("");
   const [folderId, setFolderId] = useState<string>("");
   const [osIcon, setOsIcon] = useState<string>("");
@@ -79,6 +89,9 @@ export function HostModal({ onOpenKeychain }: HostModalProps = {}) {
 
   useEffect(() => {
     setShowPassword(false);
+    const remote = (editingHost ?? templateHost)?.remote_desktop;
+    setRdp(remoteDraft(remote?.rdp, 3389));
+    setVnc(remoteDraft(remote?.vnc, 5900));
     setTerminalTheme(useTerminalThemeStore.getState().hostThemes[(editingHost ?? templateHost)?.id ?? ''] || '');
     if (editingHost) {
       // ── EDIT mode ──────────────────────────────────────────────────────────
@@ -240,6 +253,10 @@ export function HostModal({ onOpenKeychain }: HostModalProps = {}) {
       return;
     }
 
+    if ([rdp, vnc].some(d => d.enabled && (!Number.isInteger(Number(d.port)) || Number(d.port) < 1 || Number(d.port) > 65535))) {
+      setError(t("hosts.remote.invalidPort"));
+      return;
+    }
     const tags = tagInput
       .split(",")
       .map((t) => t.trim())
@@ -274,6 +291,7 @@ export function HostModal({ onOpenKeychain }: HostModalProps = {}) {
         folder_id: folderId || null,
         os_icon: osIcon,
         jump_host_id: jumpHostId || null,
+        remote_desktop: { rdp: remoteInput(rdp), vnc: remoteInput(vnc) },
       };
 
       const saved = await saveHost(input, editingHost?.id);
@@ -687,6 +705,13 @@ export function HostModal({ onOpenKeychain }: HostModalProps = {}) {
             </div>
           </div>
 
+          <div className="space-y-2 border-t border-[var(--border)] pt-4">
+            <RemoteProfileEditor protocol="rdp" value={rdp} onChange={setRdp}
+              saved={!!editingHost?.remote_desktop?.rdp?.credential_id && editingHost.address === address.trim() && editingHost.remote_desktop.rdp.port === Number(rdp.port) && editingHost.remote_desktop.rdp.username === rdp.username.trim()} />
+            <RemoteProfileEditor protocol="vnc" value={vnc} onChange={setVnc}
+              saved={!!editingHost?.remote_desktop?.vnc?.credential_id && editingHost.address === address.trim() && editingHost.remote_desktop.vnc.port === Number(vnc.port)} />
+          </div>
+
           {/* OS ICON OVERRIDE */}
           <div className="border-t border-[var(--border)] pt-4">
             <div className="flex items-start gap-4">
@@ -744,5 +769,48 @@ export function HostModal({ onOpenKeychain }: HostModalProps = {}) {
         </form>
       </div>
     </div>
+  );
+}
+
+function RemoteProfileEditor({ protocol, value, onChange, saved }: { protocol: "rdp" | "vnc"; value: RemoteDraft; onChange: (value: RemoteDraft) => void; saved: boolean }) {
+  const { t } = useTranslation();
+  const field = "w-full rounded-lg border border-[var(--border)] bg-[var(--surface-container)] px-3 py-2 text-sm text-[var(--text-primary)] focus:border-[var(--primary)] focus:outline-none";
+  const update = (patch: Partial<RemoteDraft>) => onChange({ ...value, ...patch });
+  return (
+    <details className="group rounded-xl border border-[var(--border)] bg-[var(--surface-low)]">
+      <summary className="flex cursor-pointer select-none items-center gap-2 rounded-xl px-3 py-2.5 font-semibold text-[var(--text-primary)] list-none">
+        <span className="text-[var(--text-muted)] transition-transform group-open:rotate-90">›</span>
+        {protocol.toUpperCase()}
+        {value.enabled && <span className="ml-auto font-mono font-normal text-[var(--text-muted)]">{value.port}</span>}
+      </summary>
+      <div className="space-y-3 border-t border-[var(--border)] p-3">
+        <label className="flex items-center gap-2">
+          <input type="checkbox" checked={value.enabled} onChange={e => update({enabled:e.target.checked})}/>
+          {t("hosts.remote.saveProfile")}
+        </label>
+        {value.enabled && <>
+          <div className={protocol === "rdp" ? "grid grid-cols-2 gap-3" : ""}>
+            <label className="block space-y-1">
+              <span>{t("hosts.modal.portField")}</span>
+              <input className={field} type="number" min={1} max={65535} value={value.port} onChange={e => update({port:e.target.value})}/>
+            </label>
+            {protocol === "rdp" && <label className="block space-y-1">
+              <span>{t("hosts.modal.userField")}</span>
+              <input className={field} autoComplete="off" value={value.username} onChange={e => update({username:e.target.value})}/>
+            </label>}
+          </div>
+          <label className="block space-y-1">
+            <span>{t("hosts.modal.passwordField")}</span>
+            <input className={field} type="password" autoComplete="new-password" value={value.password}
+              placeholder={saved && !value.clearPassword ? t("hosts.remote.passwordSaved") : t("hosts.modal.passwordPlaceholder")}
+              onChange={e => update({password:e.target.value,clearPassword:false})}/>
+          </label>
+          {saved && <label className="flex items-center gap-2 text-[var(--text-muted)]">
+            <input type="checkbox" checked={value.clearPassword} onChange={e => update({clearPassword:e.target.checked,password:""})}/>
+            {t("hosts.remote.clearPassword")}
+          </label>}
+        </>}
+      </div>
+    </details>
   );
 }

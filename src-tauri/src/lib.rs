@@ -85,7 +85,10 @@ async fn rdp_open(app: tauri::AppHandle, state: tauri::State<'_, RdpProcesses>, 
     let exe = std::env::current_exe().map_err(|e| e.to_string())?.with_file_name(if cfg!(windows) { "termsh-rdp-engine.exe" } else { "termsh-rdp-engine" });
     let mut sessions = state.0.lock().await;
     if sessions.len() >= 8 || sessions.contains_key(&id) { return Err("Session limit or duplicate".into()); }
-    let mut child = tokio::process::Command::new(exe).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).kill_on_drop(true).spawn().map_err(|e| e.to_string())?;
+    let mut command = tokio::process::Command::new(exe);
+    #[cfg(windows)]
+    command.creation_flags(0x08000000); // CREATE_NO_WINDOW
+    let mut child = command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).kill_on_drop(true).spawn().map_err(|e| e.to_string())?;
     let mut input = child.stdin.take().ok_or("Missing stdin")?;
     let output = child.stdout.take().ok_or("Missing stdout")?;
     let request = serde_json::json!({"host":address,"port":port,"username":username,"password":password,"fingerprint":fingerprint});
@@ -264,6 +267,7 @@ pub fn run() {
             commands::host_list,
             commands::host_save,
             commands::host_delete,
+            commands::host_remote_password,
             commands::folder_list,
             commands::folder_save,
             commands::folder_delete,

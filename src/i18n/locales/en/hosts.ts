@@ -1,4 +1,13 @@
 export const hostsEn = {
+  remote: {
+    saveProfile: "Save connection settings",
+    passwordSaved: "Password saved — leave empty to keep it",
+    clearPassword: "Remove saved password",
+    invalidPort: "Specify a port from 1 to 65535",
+    connectRdp: "Connect RDP",
+    connectVnc: "Connect VNC",
+    useSavedPassword: "Use saved password",
+  },
   title: "Hosts & Servers",
   subtitle: "Organize SSH hosts, configure bastions and identities, connect with one click.",
   newHost: "New Host",
