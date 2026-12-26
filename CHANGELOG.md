@@ -45,6 +45,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **RDP compatibility** — add graphics-channel negotiation for newer GNOME Remote Desktop servers, report the failed connection stage, and keep the RDP worker window hidden on Windows.
+
 - **macOS: connections to local network hosts** — Termimus now asks for the
   macOS Local Network permission, so SSH, SFTP and tunnels to LAN hosts no
   longer fail with "No route to host" (error 65) when the app is opened from
