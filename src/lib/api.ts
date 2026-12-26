@@ -6,7 +6,8 @@ export type RdpInputEvent =
   | { kind: "wheel"; x: number; y: number; units: number; vertical: boolean }
   | { kind: "key"; scan: number; down: boolean }
   | { kind: "unicode"; codepoint: number; down: boolean }
-  | { kind: "release_all" };
+  | { kind: "release_all" }
+  | { kind: "rendering"; enabled: boolean };
 
 export interface RemoteDesktopProfile {
   port: number;
@@ -348,6 +349,11 @@ export const api = {
   deleteHost: (id: string) => invoke<void>("host_delete", { id }),
   openRdp: (id: string, address: string, port: number, username: string, password: string, fingerprint: string | null) =>
     invoke<void>("rdp_open", { id, address, port, username, password, fingerprint }),
+  openVncTransport: (id: string, address: string, port: number) => invoke<string>("vnc_transport_open", { id, address, port }),
+  readVncTransport: (id: string) => invoke<ArrayBuffer>("vnc_transport_read", { id }),
+  writeVncTransport: (id: string, data: number[]) => invoke<void>("vnc_transport_write", { id, data }),
+  closeVncTransport: (id: string) => invoke<void>("vnc_transport_close", { id }),
+  vncAuthResponse: (password: string, challenge: number[]) => invoke<number[]>("vnc_auth_response", { password, challenge }),
   getRdpFrame: (id: string, after: number) => invoke<ArrayBuffer>("rdp_frame", { id, after }),
   closeRdp: (id: string) => invoke<void>("rdp_close", { id }),
   sendRdpInput: (id: string, events: RdpInputEvent[]) => invoke<void>("rdp_input", { id, events }),

@@ -10,6 +10,7 @@ pub enum InputEvent {
     Key { scan: u16, down: bool },
     Unicode { codepoint: u32, down: bool },
     ReleaseAll,
+    Rendering { enabled: bool },
 }
 
 pub fn apply_event(state: &mut Database, event: InputEvent, width: u16, height: u16) -> Vec<FastPathInputEvent> {
@@ -34,6 +35,7 @@ pub fn apply_event(state: &mut Database, event: InputEvent, width: u16, height: 
             let Some(c) = char::from_u32(codepoint) else { return Vec::new(); };
             vec![if down { Operation::UnicodeKeyPressed(c) } else { Operation::UnicodeKeyReleased(c) }]
         }
+        InputEvent::Rendering { .. } => return Vec::new(),
         InputEvent::ReleaseAll => return state.release_all().into_iter().collect(),
     };
     state.apply(operations).into_iter().collect()

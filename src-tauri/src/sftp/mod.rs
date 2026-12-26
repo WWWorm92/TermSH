@@ -585,16 +585,17 @@ impl SftpManager {
             }
         }
 
-        let mut file = conn
+        let file = conn
             .sftp
             .open_with_flags(remote_path, OpenFlags::READ)
             .await
             .map_err(|e| format!("Failed to open remote file: {e}"))?;
 
         let mut buffer = Vec::new();
-        file.read_to_end(&mut buffer)
+        file.take(5 * 1024 * 1024 + 1).read_to_end(&mut buffer)
             .await
             .map_err(|e| format!("Failed to read remote file: {e}"))?;
+        if buffer.len() > 5 * 1024 * 1024 { return Err("File is too large to open in the inline editor (max 5 MB)".into()); }
 
         String::from_utf8(buffer)
             .map_err(|_| "File contains binary data and cannot be displayed as plain text".to_string())
@@ -717,7 +718,11 @@ pub fn read_local_text_file(path: &Path) -> Result<String, String> {
     if metadata.len() > 5 * 1024 * 1024 {
         return Err("File is too large to open in the inline editor (max 5 MB)".to_string());
     }
-    fs::read_to_string(path).map_err(|e| format!("Cannot read local file: {e}"))
+    let file = fs::File::open(path).map_err(|e| format!("Cannot open local file: {e}"))?;
+    let mut buffer = Vec::new();
+    std::io::Read::read_to_end(&mut std::io::Read::take(file, 5 * 1024 * 1024 + 1), &mut buffer).map_err(|e| format!("Cannot read local file: {e}"))?;
+    if buffer.len() > 5 * 1024 * 1024 { return Err("File is too large to open in the inline editor (max 5 MB)".into()); }
+    String::from_utf8(buffer).map_err(|_| "File contains binary data and cannot be displayed as plain text".into())
 }
 
 pub fn write_local_text_file(path: &Path, content: &str) -> Result<(), String> {

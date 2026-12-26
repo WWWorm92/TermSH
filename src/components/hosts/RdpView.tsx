@@ -30,6 +30,7 @@ export function RdpView({address, port, hostId, active = true, fullscreen, onTog
   const autoAttempted = useRef(false);
   const [showForm, setShowForm] = useState(!autoEligible);
   const [connected, setConnected] = useState(false);
+  const [manualForm,setManualForm]=useState(false);
   const live = useRef(false);
   const mounted = useRef(false);
   const activeRef = useRef(active);
@@ -61,7 +62,7 @@ export function RdpView({address, port, hostId, active = true, fullscreen, onTog
     schedule();
   }
   function release() { pressed.current.clear(); send({kind:"release_all"}); }
-  useEffect(() => { if (!active) { release(); canvas.current?.blur(); } else if (connected) canvas.current?.focus(); }, [active, connected, fullscreen]);
+  useEffect(() => { if (!active) { release(); canvas.current?.blur(); } else if (connected) canvas.current?.focus(); if(connected)send({kind:"rendering",enabled:active}); }, [active, connected, fullscreen]);
 
   useEffect(() => {
     let disposed = false; mounted.current = true;
@@ -125,18 +126,23 @@ export function RdpView({address, port, hostId, active = true, fullscreen, onTog
       autoAttempted.current = true; void connect();
     }
   }, [ready, active, autoEligible]);
+  const statusKey: Record<string,string> = {"Connected":"connected","Connecting…":"connecting","Disconnected":"disconnected","Certificate confirmation required":"certificateRequired","Certificate rejected":"certificateRejected","Connection failed":"connectionFailed"};
+  const displayStatus=statusKey[status]?t("hosts.remote."+statusKey[status]):status;
+  const toolbarButton="rounded-md border border-[var(--border)] bg-[var(--surface-container)] px-2.5 py-1 text-xs hover:bg-[var(--surface-high)]";
+  const canReconnect=showForm && autoEligible && status==="Disconnected" && !manualForm;
   return <div className="flex h-full min-h-0 flex-col gap-2 p-2">
     <div className="flex flex-wrap items-center gap-2">
-      <span>RDP · {address}:{port} · {status}</span>
-      {connected && <button onClick={() => { release(); for (const scan of [0x1d,0x38,0xe053]) send({kind:"key",scan,down:true}); for (const scan of [0xe053,0x38,0x1d]) send({kind:"key",scan,down:false}); canvas.current?.focus(); }}>Ctrl+Alt+Del</button>}
-      <button onClick={onToggleFullscreen}>{t(fullscreen ? "hosts.remote.exitFullscreen" : "hosts.remote.fullscreen")}</button>
-      <button onClick={onClose}>Close</button>
+      <span>RDP · {address}:{port} · {displayStatus}</span>
+      {connected && <button className={toolbarButton} onClick={() => { release(); for (const scan of [0x1d,0x38,0xe053]) send({kind:"key",scan,down:true}); for (const scan of [0xe053,0x38,0x1d]) send({kind:"key",scan,down:false}); canvas.current?.focus(); }}>Ctrl+Alt+Del</button>}
+      <button className={toolbarButton} onClick={onToggleFullscreen}>{t(fullscreen ? "hosts.remote.exitFullscreen" : "hosts.remote.fullscreen")}</button>
+      <button className={toolbarButton} onClick={onClose}>{t("hosts.remote.close")}</button>
     </div>
-    {!busy && candidate && <div className="flex flex-col gap-2 rounded border p-3"><strong>{fingerprint ? "Warning: server certificate changed" : "Untrusted RDP certificate"}</strong><span>Verify this SHA256 fingerprint with your server administrator before trusting it.</span><code className="break-all">{candidate}</code><label><input type="checkbox" checked={remember} onChange={e=>setRemember(e.target.checked)}/> Remember certificate for this host and port</label><div className="flex gap-3"><button onClick={()=>{setCandidate("");setPassword("");pendingCert.current=false;setShowForm(true);setStatus("Certificate rejected");}}>Cancel</button><button onClick={()=>{const pin=candidate;if(remember)localStorage.setItem(trustKey,pin);else localStorage.removeItem(trustKey);setFingerprint(pin);void connect(pin);}}>Trust and connect</button></div></div>}
-    {showForm && !busy && !candidate && <form className="flex flex-wrap gap-2" onSubmit={e=>{e.preventDefault();void connect();}}>
-      <input aria-label="Username" placeholder="Username" value={username} onChange={e=>setUsername(e.target.value)} required/>
-      <input aria-label="Password" placeholder={profile?.credential_id && profile.username === username ? t("hosts.remote.useSavedPassword") : "Password"} type="password" value={password} onChange={e=>setPassword(e.target.value)}/>
-      <button disabled={!ready}>Connect</button>
+    {!busy && candidate && <div className="flex flex-col gap-2 rounded border p-3"><strong>{t(fingerprint ? "hosts.remote.certificateChanged" : "hosts.remote.certificateUnknown")}</strong><span>{t("hosts.remote.verifyFingerprint")}</span><code className="break-all">{candidate}</code><label><input type="checkbox" checked={remember} onChange={e=>setRemember(e.target.checked)}/> {t("hosts.remote.rememberCertificate")}</label><div className="flex gap-3"><button onClick={()=>{setCandidate("");setPassword("");pendingCert.current=false;setShowForm(true);setStatus("Certificate rejected");}}>{t("common.cancel")}</button><button onClick={()=>{const pin=candidate;if(remember)localStorage.setItem(trustKey,pin);else localStorage.removeItem(trustKey);setFingerprint(pin);void connect(pin);}}>{t("hosts.remote.trustConnect")}</button></div></div>}
+    {canReconnect && <div className="flex gap-2"><button className={toolbarButton} onClick={()=>void connect()}>{t("hosts.remote.reconnect")}</button><button className={toolbarButton} onClick={()=>setManualForm(true)}>{t("hosts.remote.editLogin")}</button></div>}
+    {showForm && !canReconnect && !busy && !candidate && <form className="flex flex-wrap gap-2" onSubmit={e=>{e.preventDefault();void connect();}}>
+      <input aria-label={t("hosts.remote.username")} placeholder={t("hosts.remote.username")} className="rounded border border-[var(--border)] bg-[var(--surface-container)] px-2 py-1" value={username} onChange={e=>setUsername(e.target.value)} required/>
+      <input aria-label={t("hosts.remote.password")} className="rounded border border-[var(--border)] bg-[var(--surface-container)] px-2 py-1" placeholder={profile?.credential_id && profile.username === username ? t("hosts.remote.useSavedPassword") : t("hosts.remote.password")} type="password" value={password} onChange={e=>setPassword(e.target.value)}/>
+      <button className={toolbarButton} disabled={!ready}>{t("hosts.remote.connect")}</button>
     </form>}
     <div className="min-h-0 flex-1 overflow-hidden bg-black" style={{visibility:connected?"visible":"hidden"}}>
       <canvas ref={canvas} tabIndex={0} className="h-full w-full object-contain outline-none" style={{touchAction:"none"}}

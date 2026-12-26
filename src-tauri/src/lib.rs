@@ -81,6 +81,7 @@ pub(crate) enum RdpInput {
     Key { scan: u16, down: bool },
     Unicode { codepoint: u32, down: bool },
     ReleaseAll,
+    Rendering { enabled: bool },
 }
 
 type RdpFrameSlot = Arc<tokio::sync::Mutex<Option<(u32, Vec<u8>)>>>;
@@ -212,35 +213,49 @@ async fn rdp_close(state: tauri::State<'_, RdpProcesses>, id: String) -> Result<
     Ok(())
 }
 
-type VncSocket = std::sync::Arc<tokio::sync::Mutex<tokio::net::tcp::OwnedWriteHalf>>;
+pub(crate) struct VncSocket {
+    reader: tokio::sync::Mutex<tokio::net::tcp::OwnedReadHalf>,
+    writer: tokio::sync::Mutex<tokio::net::tcp::OwnedWriteHalf>,
+    closed: tokio::sync::watch::Sender<bool>,
+}
 #[derive(Default)]
-struct VncTransport(tokio::sync::Mutex<std::collections::HashMap<String, VncSocket>>);
+pub(crate) struct VncTransport(tokio::sync::Mutex<std::collections::HashMap<String, Arc<VncSocket>>>);
+
+impl VncTransport {
+    pub(crate) async fn read(&self, id: &str) -> Result<Vec<u8>, String> {
+        use tokio::io::AsyncReadExt;
+        let socket = self.0.lock().await.get(id).cloned().ok_or("Session closed")?;
+        let mut stop = socket.closed.subscribe();
+        if *stop.borrow() { return Ok(vec![1]); }
+        let mut reader = socket.reader.lock().await;
+        if *stop.borrow() { return Ok(vec![1]); }
+        // One in-flight binary read supplies backpressure; RFB packets cannot be dropped.
+        let mut packet = vec![0u8; 256 * 1024 + 1];
+        tokio::select! {
+            result = tokio::time::timeout(std::time::Duration::from_secs(2), reader.read(&mut packet[1..])) => {
+                match result {
+                    Ok(Ok(0)) => Ok(vec![1]),
+                    Ok(Ok(n)) => { packet.truncate(n + 1); Ok(packet) },
+                    Ok(Err(e)) => Err(e.to_string()),
+                    Err(_) => Ok(vec![2]),
+                }
+            },
+            _ = stop.changed() => Ok(vec![1]),
+        }
+    }
+}
 
 #[tauri::command]
-async fn vnc_transport_open(app: tauri::AppHandle, state: tauri::State<'_, VncTransport>, address: String, port: u16, id: String) -> Result<String, String> {
-    use tauri::Emitter;
-    use tokio::io::AsyncReadExt;
+async fn vnc_transport_open(state: tauri::State<'_, VncTransport>, address: String, port: u16, id: String) -> Result<String, String> {
     if port == 0 || address.trim().is_empty() { return Err("Invalid endpoint".into()); }
-    let stream = tokio::time::timeout(std::time::Duration::from_secs(8), tokio::net::TcpStream::connect((address.trim().trim_start_matches('[').trim_end_matches(']'), port))).await.map_err(|_| "Connection timed out".to_string())?.map_err(|e| e.to_string())?;
-    let (mut reader, writer) = stream.into_split();
     uuid::Uuid::parse_str(&id).map_err(|_| "Invalid session ID".to_string())?;
-    {
-        let mut sessions = state.0.lock().await;
-        if sessions.contains_key(&id) || sessions.len() >= 16 { return Err("Duplicate session or session limit reached".into()); }
-        sessions.insert(id.clone(), std::sync::Arc::new(tokio::sync::Mutex::new(writer)));
-    }
-    let session = id.clone();
-    tauri::async_runtime::spawn(async move {
-        let mut buf = vec![0u8; 32768];
-        loop {
-            match reader.read(&mut buf).await {
-                Ok(n) if n > 0 => { if app.emit("vnc-transport-data", serde_json::json!({"id":session,"data": &buf[..n]})).is_err() { break; } }
-                _ => break,
-            }
-        }
-        app.state::<VncTransport>().0.lock().await.remove(&session);
-        let _ = app.emit("vnc-transport-closed", &session);
-    });
+    let stream = tokio::time::timeout(std::time::Duration::from_secs(8), tokio::net::TcpStream::connect((address.trim().trim_start_matches('[').trim_end_matches(']'), port))).await.map_err(|_| "Connection timed out".to_string())?.map_err(|e| e.to_string())?;
+    stream.set_nodelay(true).map_err(|e| e.to_string())?;
+    let (reader, writer) = stream.into_split();
+    let mut sessions = state.0.lock().await;
+    if sessions.contains_key(&id) || sessions.len() >= 16 { return Err("Duplicate session or session limit reached".into()); }
+    let (closed, _) = tokio::sync::watch::channel(false);
+    sessions.insert(id.clone(), Arc::new(VncSocket { reader: tokio::sync::Mutex::new(reader), writer: tokio::sync::Mutex::new(writer), closed }));
     Ok(id)
 }
 
@@ -248,16 +263,26 @@ async fn vnc_transport_open(app: tauri::AppHandle, state: tauri::State<'_, VncTr
 async fn vnc_transport_write(state: tauri::State<'_, VncTransport>, id: String, data: Vec<u8>) -> Result<(), String> {
     use tokio::io::AsyncWriteExt;
     if data.len() > 1048576 { return Err("Frame too large".into()); }
-    let writer = state.0.lock().await.get(&id).cloned().ok_or("Session closed")?;
-    let result = writer.lock().await.write_all(&data).await.map_err(|e| e.to_string());
-    result
+    let socket = state.0.lock().await.get(&id).cloned().ok_or("Session closed")?;
+    let mut stop = socket.closed.subscribe();
+    if *stop.borrow() { return Err("Session closed".into()); }
+    let mut writer = socket.writer.lock().await;
+    if *stop.borrow() { return Err("Session closed".into()); }
+    tokio::select! {
+        result = tokio::time::timeout(std::time::Duration::from_secs(5), writer.write_all(&data)) =>
+            result.map_err(|_| "VNC write timed out".to_string())?.map_err(|e| e.to_string()),
+        _ = stop.changed() => Err("Session closed".into()),
+    }
 }
 
 #[tauri::command]
 async fn vnc_transport_close(state: tauri::State<'_, VncTransport>, id: String) -> Result<(), String> {
     use tokio::io::AsyncWriteExt;
-    let writer = state.0.lock().await.remove(&id);
-    if let Some(writer) = writer { let _ = writer.lock().await.shutdown().await; }
+    let socket = state.0.lock().await.remove(&id);
+    if let Some(socket) = socket {
+        socket.closed.send_replace(true);
+        let _ = socket.writer.lock().await.shutdown().await;
+    }
     Ok(())
 }
 
@@ -332,6 +357,7 @@ pub fn run() {
             commands::rdp_frame,
             vnc_transport_open,
             vnc_transport_write,
+            commands::vnc_transport_read,
             vnc_transport_close,
             vnc_auth_response,
             commands::vault_status,

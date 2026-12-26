@@ -545,6 +545,11 @@ fn save_remote_profile(
 }
 
 #[tauri::command]
+pub(crate) async fn vnc_transport_read(state: tauri::State<'_, crate::VncTransport>, id: String) -> Result<tauri::ipc::Response, String> {
+    Ok(tauri::ipc::Response::new(state.read(&id).await?))
+}
+
+#[tauri::command]
 pub(crate) async fn rdp_frame(state: tauri::State<'_, crate::RdpProcesses>, id: String, after: u32) -> Result<tauri::ipc::Response, String> {
     Ok(tauri::ipc::Response::new(state.take_frame(&id, after).await?))
 }

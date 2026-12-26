@@ -188,9 +188,9 @@ export const FilePane = memo(function FilePane({
     return entries.filter((e) => e.name.toLowerCase().includes(q));
   }, [entries, filterQuery]);
 
+  const collator = useMemo(() => new Intl.Collator(undefined,{numeric:true,sensitivity:"base"}),[]);
   const sortedEntries = useMemo(() => {
-    const byName = (a: FileEntry, b: FileEntry) =>
-      a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: "base" });
+    const byName = (a: FileEntry, b: FileEntry) => collator.compare(a.name,b.name);
     const comparators: Record<SortKey, (a: FileEntry, b: FileEntry) => number> = {
       name: byName,
       size: (a, b) => a.size - b.size || byName(a, b),
@@ -203,7 +203,7 @@ export const FilePane = memo(function FilePane({
       if (sortKey !== "kind" && a.is_dir !== b.is_dir) return a.is_dir ? -1 : 1;
       return comparators[sortKey](a, b) * dir;
     });
-  }, [filteredEntries, sortKey, sortDir]);
+  }, [filteredEntries, sortKey, sortDir, collator]);
 
   const selectedPaths = useMemo(
     () => new Set(selectedFiles.map((f) => f.path)),

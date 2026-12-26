@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from "react";
-import { invoke } from "@tauri-apps/api/core";
 import { useTranslation } from "react-i18next";
 import { canvasPoint } from "../../lib/rdpInput";
 import { api } from "../../lib/api";
@@ -22,12 +21,14 @@ export function VncView({ address, port, hostId, active = true, fullscreen, onTo
   const saved = useHostStore(s => s.hosts.find(h => h.id === hostId && h.address === address)?.remote_desktop?.vnc);
   const profile = saved?.port === port ? saved : undefined;
   const canvas = useRef<HTMLCanvasElement>(null);
+  const clientRef = useRef<RfbClient | null>(null);
   const transport = useRef<Awaited<ReturnType<typeof openVncTransport>> | null>(null);
   const [password, setPassword] = useState("");
   const [attempt, setAttempt] = useState(0);
   const [status, setStatus] = useState("Enter VNC password");
   const [showForm, setShowForm] = useState(!profile?.credential_id);
   const [connected, setConnected] = useState(false);
+  const [manualForm,setManualForm]=useState(false);
   const autoAttempted = useRef(false);
   const mounted = useRef(false);
   const busy = useRef(false);
@@ -49,9 +50,40 @@ export function VncView({ address, port, hostId, active = true, fullscreen, onTo
   }
   useEffect(() => { if (active && profile?.credential_id && !autoAttempted.current) {autoAttempted.current=true;void connect();} }, [active, profile?.credential_id]);
   const pressed = useRef(new Map<string, number>());
-  const send = (bytes: Uint8Array) => { void transport.current?.write(bytes).catch(e => setStatus(String(e))); };
-  const release = () => {for(const k of pressed.current.values())send(keyEvent(k,false));pressed.current.clear();send(pointerEvent(0,0,0));};
-  useEffect(() => {if(!active){release();canvas.current?.blur();}else if(connected)canvas.current?.focus();},[active,connected,fullscreen]);
+  const lastPointer = useRef({x:0,y:0,mask:0});
+  const pendingMove = useRef<Uint8Array | null>(null);
+  const moveRaf = useRef(0);
+  const moveInFlight = useRef(false);
+  const send = (bytes: Uint8Array) => {
+    const socket = transport.current;
+    if (socket) void socket.write(bytes).catch(e => { if (mounted.current && transport.current===socket) {setStatus(String(e));void socket.close().catch(()=>{});transport.current=null;busy.current=false;setConnected(false);setShowForm(true);} });
+  };
+  function flushMove() {
+    if (moveRaf.current) cancelAnimationFrame(moveRaf.current);
+    moveRaf.current=0;
+    const bytes=pendingMove.current;
+    pendingMove.current=null;
+    if(bytes) send(bytes);
+  }
+  function scheduleMove() {
+    if(moveRaf.current || moveInFlight.current || !pendingMove.current) return;
+    moveRaf.current=requestAnimationFrame(()=>{
+      moveRaf.current=0;
+      const socket=transport.current, bytes=pendingMove.current;
+      pendingMove.current=null;
+      if(!socket||!bytes)return;
+      moveInFlight.current=true;
+      void socket.write(bytes).catch(e=>{if(mounted.current&&transport.current===socket){setStatus(String(e));void socket.close().catch(()=>{});transport.current=null;busy.current=false;setConnected(false);setShowForm(true);}}).finally(()=>{moveInFlight.current=false;scheduleMove();});
+    });
+  }
+  function pointer(x:number,y:number,mask:number,move=false) {
+    lastPointer.current={x,y,mask};
+    const bytes=pointerEvent(x,y,mask);
+    if(move){pendingMove.current=bytes;scheduleMove();}
+    else {flushMove();send(bytes);}
+  }
+  const release = () => {flushMove();for(const k of pressed.current.values())send(keyEvent(k,false));pressed.current.clear();const {x,y}=lastPointer.current;pointer(x,y,0);};
+  useEffect(() => {clientRef.current?.setActive(active);if(!active){release();canvas.current?.blur();}else if(connected)canvas.current?.focus();},[active,connected,fullscreen]);
   useEffect(() => {
     if (!attempt) return;
     let disposed = false;
@@ -65,39 +97,45 @@ export function VncView({ address, port, hostId, active = true, fullscreen, onTo
     const client = new RfbClient({
       send: bytes => { if (disposed) return; if (socket) void socket.write(bytes).catch(e => fail(String(e))); else pending.push(bytes); },
       resize: (w,h) => { if (!disposed && canvas.current) { canvas.current.width=w; canvas.current.height=h; } },
-      rectangle: (x,y,w,h,pixels) => { if (!disposed) canvas.current?.getContext("2d")?.putImageData(new ImageData(new Uint8ClampedArray(pixels),w,h),x,y); },
-      authenticate: async challenge => Uint8Array.from(await invoke<number[]>("vnc_auth_response",{password:secret.current,challenge:Array.from(challenge)})),
+      rectangle: (x,y,w,h,pixels) => { if (!disposed) canvas.current?.getContext("2d")?.putImageData(new ImageData(pixels,w,h),x,y); },
+      authenticate: async challenge => Uint8Array.from(await api.vncAuthResponse(secret.current,Array.from(challenge))),
       error: fail,
       ready: () => { if (!disposed) { secret.current=""; setStatus("Connected"); setConnected(true); if(activeRef.current)canvas.current?.focus(); } },
     });
+    clientRef.current=client;client.setActive(activeRef.current);
     setStatus("Connecting…");
     void openVncTransport(address,port,data => { if (!disposed) client.feed(data); },() => fail("Disconnected")).then(s => {
       if (disposed) { void s.close().catch(() => {}); return; }
       socket=s; transport.current=s;
       for (const bytes of pending.splice(0)) void s.write(bytes).catch(e => fail(String(e)));
     }).catch(e => fail(String(e)));
-    return () => { disposed=true; transport.current=null; pressed.current.clear(); void socket?.close().catch(() => {}); };
+    return () => { disposed=true; clientRef.current=null; transport.current=null; pressed.current.clear();pendingMove.current=null;cancelAnimationFrame(moveRaf.current);moveRaf.current=0;void socket?.close().catch(() => {}); };
   },[address,port,attempt]);
+  const statusKey: Record<string,string>={"Connected":"connected","Connecting…":"connecting","Disconnected":"disconnected","Enter VNC password":"enterVncPassword"};
+  const displayStatus=statusKey[status]?t("hosts.remote."+statusKey[status]):status;
+  const toolbarButton="rounded-md border border-[var(--border)] bg-[var(--surface-container)] px-2.5 py-1 text-xs hover:bg-[var(--surface-high)]";
+  const canReconnect=showForm&&!!profile?.credential_id&&status==="Disconnected"&&!manualForm;
   return <div className="flex h-full min-h-0 flex-col gap-2 p-2 bg-[var(--canvas)]">
     <div className="flex flex-wrap items-center gap-2 text-xs">
-      <span>{address}:{port} · {status}</span>
-      {showForm && <form className="flex gap-2" onSubmit={e=>{e.preventDefault();void connect();}}>
-        <input type="password" autoComplete="off" value={password} onChange={e=>setPassword(e.target.value)} placeholder={profile?.credential_id ? t("hosts.remote.useSavedPassword") : "VNC password"} className="rounded border border-[var(--border)] bg-[var(--surface-container)] p-1"/>
-        <button type="submit" disabled={status === "Connecting…" || status === "Connected"}>Connect</button>
+      <span>{address}:{port} · {displayStatus}</span>
+      {canReconnect && <><button className={toolbarButton} onClick={()=>void connect()}>{t("hosts.remote.reconnect")}</button><button className={toolbarButton} onClick={()=>setManualForm(true)}>{t("hosts.remote.editLogin")}</button></>}
+      {showForm && !canReconnect && <form className="flex gap-2" onSubmit={e=>{e.preventDefault();void connect();}}>
+        <input type="password" autoComplete="off" value={password} onChange={e=>setPassword(e.target.value)} placeholder={profile?.credential_id ? t("hosts.remote.useSavedPassword") : t("hosts.remote.password")} className="rounded border border-[var(--border)] bg-[var(--surface-container)] p-1"/>
+        <button className={toolbarButton} type="submit" disabled={status === "Connecting…" || status === "Connected"}>{t("hosts.remote.connect")}</button>
       </form>}
-      <button onClick={onToggleFullscreen}>{t(fullscreen ? "hosts.remote.exitFullscreen" : "hosts.remote.fullscreen")}</button>
-      <button onClick={onClose}>Close</button>
+      <button className={toolbarButton} onClick={onToggleFullscreen}>{t(fullscreen ? "hosts.remote.exitFullscreen" : "hosts.remote.fullscreen")}</button>
+      <button className={toolbarButton} onClick={onClose}>{t("hosts.remote.close")}</button>
     </div>
     <div className="flex min-h-0 flex-1 items-center justify-center overflow-hidden bg-black" style={{visibility:connected?"visible":"hidden"}}>
       <canvas ref={canvas} tabIndex={0} className="h-full w-full object-contain outline-none" style={{touchAction:"none"}}
         onContextMenu={e=>e.preventDefault()}
-        onPointerDown={e=>{e.currentTarget.focus();e.currentTarget.setPointerCapture(e.pointerId); const p=canvasPoint(e.currentTarget,e.clientX,e.clientY);send(pointerEvent(p.x,p.y,e.pointerType==="touch"?1:(e.buttons&1)|((e.buttons&4)>>1)|((e.buttons&2)<<1)));}}
-        onPointerMove={e=>{const p=canvasPoint(e.currentTarget,e.clientX,e.clientY);send(pointerEvent(p.x,p.y,e.pointerType==="touch"?(e.buttons?1:0):(e.buttons&1)|((e.buttons&4)>>1)|((e.buttons&2)<<1)));}}
-        onPointerUp={e=>{const p=canvasPoint(e.currentTarget,e.clientX,e.clientY);send(pointerEvent(p.x,p.y,0));}}
-        onPointerCancel={()=>send(pointerEvent(0,0,0))}
-        onWheel={e=>{const {x,y,inside}=canvasPoint(e.currentTarget,e.clientX,e.clientY);if(!inside)return;send(pointerEvent(x,y,e.deltaY<0?8:16));send(pointerEvent(x,y,0));}}
-        onKeyDown={e=>{const k=keysym(e.key);if(k){e.preventDefault();e.stopPropagation();pressed.current.set(e.code,k);send(keyEvent(k,true));}}}
-        onKeyUp={e=>{const k=pressed.current.get(e.code);if(k){e.preventDefault();pressed.current.delete(e.code);send(keyEvent(k,false));}}}
+        onPointerDown={e=>{e.currentTarget.focus();e.currentTarget.setPointerCapture(e.pointerId); const p=canvasPoint(e.currentTarget,e.clientX,e.clientY);if(p.inside)pointer(p.x,p.y,e.pointerType==="touch"?1:(e.buttons&1)|((e.buttons&4)>>1)|((e.buttons&2)<<1));}}
+        onPointerMove={e=>{const p=canvasPoint(e.currentTarget,e.clientX,e.clientY);if(p.inside||e.buttons)pointer(p.x,p.y,e.pointerType==="touch"?(e.buttons?1:0):(e.buttons&1)|((e.buttons&4)>>1)|((e.buttons&2)<<1),true);}}
+        onPointerUp={e=>{const p=canvasPoint(e.currentTarget,e.clientX,e.clientY);pointer(p.x,p.y,(e.buttons&1)|((e.buttons&4)>>1)|((e.buttons&2)<<1));}}
+        onPointerCancel={release}
+        onWheel={e=>{const {x,y,inside}=canvasPoint(e.currentTarget,e.clientX,e.clientY);if(!inside)return;flushMove();const mask=lastPointer.current.mask; if(e.deltaY){send(pointerEvent(x,y,mask|(e.deltaY<0?8:16)));send(pointerEvent(x,y,mask));}if(e.deltaX){send(pointerEvent(x,y,mask|(e.deltaX<0?32:64)));send(pointerEvent(x,y,mask));}}}
+        onKeyDown={e=>{const k=keysym(e.key);if(k){e.preventDefault();e.stopPropagation();flushMove();pressed.current.set(e.code,k);send(keyEvent(k,true));}}}
+        onKeyUp={e=>{const k=pressed.current.get(e.code);if(k){e.preventDefault();flushMove();pressed.current.delete(e.code);send(keyEvent(k,false));}}}
         onBlur={release}
       />
     </div>

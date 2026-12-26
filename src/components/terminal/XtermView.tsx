@@ -865,7 +865,9 @@ export function XtermView({ sessionId, hostId, visible, isFocused = true }: Xter
         }
         api
           .spawnLocalPty(sessionId, cols, rows)
+          .then(()=>{if(terminalPool.get(sessionId)!==entry)void api.killLocalPty(sessionId).catch(()=>{});})
           .catch((e) => {
+            if(terminalPool.get(sessionId)!==entry)return;
             const errStr = String(e);
             setIsConnected(false);
             setConnectionError(errStr);
@@ -906,7 +908,7 @@ export function XtermView({ sessionId, hostId, visible, isFocused = true }: Xter
       connect
         .then(() => {
           const entry = terminalPool.get(sessionId);
-          if (!entry || entry !== poolEntry) return;
+          if (!entry || entry !== poolEntry) { if(!entry)void api.disconnectSsh(sessionId).catch(()=>{});return; }
           entry.connectingNow = false;
           entry.reconnectAttempts = 0;
           entry.hasConnected = true;
@@ -1095,23 +1097,30 @@ export function XtermView({ sessionId, hostId, visible, isFocused = true }: Xter
 
       // Stream listeners
       const unlistenFns: Array<() => void> = [];
+      const registrations: Promise<void>[] = [];
+      const register = (subscription: Promise<() => void>) => {
+        registrations.push(subscription.then(off=>{
+          if(terminalPool.get(sessionId)?.term===term)unlistenFns.push(off);
+          else off();
+        }));
+      };
 
       if (isLocal) {
-        listen<number[]>(`pty-data-${sessionId}`, (event) => {
+        register(listen<number[]>(`pty-data-${sessionId}`, (event) => {
           const bytes = new Uint8Array(event.payload);
           term.write(bytes);
-        }).then((unlisten) => unlistenFns.push(unlisten));
+        }));
 
-        listen<void>(`pty-closed-${sessionId}`, () => {
+        register(listen<void>(`pty-closed-${sessionId}`, () => {
           closeSession(sessionId);
-        }).then((unlisten) => unlistenFns.push(unlisten));
+        }));
       } else {
-        listen<number[]>(`ssh-data-${sessionId}`, (event) => {
+        register(listen<number[]>(`ssh-data-${sessionId}`, (event) => {
           const bytes = new Uint8Array(event.payload);
           term.write(bytes);
-        }).then((unlisten) => unlistenFns.push(unlisten));
+        }));
 
-        listen<{ session_id: string; lost: boolean }>(`ssh-closed-${sessionId}`, (event) => {
+        register(listen<{ session_id: string; lost: boolean }>(`ssh-closed-${sessionId}`, (event) => {
           const entry = terminalPool.get(sessionId);
           if (!entry) return;
           if (!event.payload.lost) {
@@ -1128,9 +1137,9 @@ export function XtermView({ sessionId, hostId, visible, isFocused = true }: Xter
           resetInputTracker(sessionId);
           term.write("\r\n\x1b[33mSSH connection lost. Reconnecting...\x1b[0m\r\n");
           scheduleReconnect(entry, () => startConnection(entry.lastSize.cols || 80, entry.lastSize.rows || 24));
-        }).then((unlisten) => unlistenFns.push(unlisten));
+        }));
 
-        listen<SshProgressEvent>(`ssh-progress-${sessionId}`, (event) => {
+        register(listen<SshProgressEvent>(`ssh-progress-${sessionId}`, (event) => {
           const p = event.payload;
           const newLog: ConnectionLog = {
             step: p.step,
@@ -1154,7 +1163,7 @@ export function XtermView({ sessionId, hostId, visible, isFocused = true }: Xter
           if (p.is_error) {
             setConnectionError(p.message);
           }
-        }).then((unlisten) => unlistenFns.push(unlisten));
+        }));
       }
 
       entry = {
@@ -1189,7 +1198,10 @@ export function XtermView({ sessionId, hostId, visible, isFocused = true }: Xter
       highlighter.attach();
       terminalPool.set(sessionId, entry);
 
-      startConnection(initialCols, initialRows);
+      // Subscribe before spawning a shell so fast initial output cannot be lost.
+      void Promise.all(registrations).then(()=>{
+        if(terminalPool.get(sessionId)?.term===term)startConnection(initialCols,initialRows);
+      }).catch(e=>{if(terminalPool.get(sessionId)?.term===term){setConnectionError(String(e));setError(sessionId,String(e));}});
     }
 
     // Debounced resize observer to prevent layout thrashing and IPC flooding during animations (sidebar toggle, split dragging)

@@ -1,44 +1,42 @@
-import { invoke } from "@tauri-apps/api/core";
-import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import { api } from "./api";
 
 export async function openVncTransport(address: string, port: number, onData: (data: Uint8Array) => void, onClose: () => void) {
   const id = crypto.randomUUID();
-  const listeners: UnlistenFn[] = [];
   let closed = false;
   let queue: Promise<void> = Promise.resolve();
-  const cleanup = () => { for (const off of listeners.splice(0)) off(); };
+  let queued = 0;
   const close = async () => {
     if (closed) return;
     closed = true;
-    cleanup();
-    await invoke("vnc_transport_close", { id });
+    await api.closeVncTransport(id);
   };
-  try {
-    listeners.push(await listen<{ id: string; data: number[] }>("vnc-transport-data", ({ payload }) => {
-      if (!closed && payload.id === id) onData(Uint8Array.from(payload.data));
-    }));
-    listeners.push(await listen<string>("vnc-transport-closed", ({ payload }) => {
-      if (payload !== id || closed) return;
-      closed = true;
-      cleanup();
-      onClose();
-    }));
-    await invoke<string>("vnc_transport_open", { address, port, id });
-  } catch (error) {
-    closed = true;
-    cleanup();
-    await invoke("vnc_transport_close", { id }).catch(() => {});
-    throw error;
-  }
+  await api.openVncTransport(id,address,port);
+  const read = async () => {
+    try {
+      while (!closed) {
+        const response = await api.readVncTransport(id);
+        if (closed) return;
+        const data = new Uint8Array(response);
+        if (!data.length || data[0] === 1) break;
+        if (data[0] === 0) onData(data.subarray(1));
+        else if (data[0] !== 2) throw new Error("Invalid VNC transport response");
+      }
+    } catch { /* connection closed or transport failed */ }
+    if (!closed) { await close().catch(() => {}); onClose(); }
+  };
+  void read();
   return {
     id,
     close,
     write(data: Uint8Array): Promise<void> {
+      if (closed) return Promise.reject(new Error("VNC session closed"));
+      if (queued >= 256) return Promise.reject(new Error("VNC input queue full"));
+      queued++;
       const bytes = Array.from(data);
       const next = queue.then(async () => {
         if (closed) throw new Error("VNC session closed");
-        await invoke("vnc_transport_write", { id, data: bytes });
-      });
+        await api.writeVncTransport(id,bytes);
+      }).finally(() => { queued--; });
       queue = next.catch(() => {});
       return next;
     },
