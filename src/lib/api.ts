@@ -1,5 +1,24 @@
 import { invoke } from "@tauri-apps/api/core";
 
+export interface RemoteDesktopProfile {
+  port: number;
+  username: string;
+  credential_id?: string | null;
+}
+export interface RemoteDesktopSettings {
+  rdp?: RemoteDesktopProfile | null;
+  vnc?: RemoteDesktopProfile | null;
+}
+export interface RemoteDesktopProfileInput {
+  port: number;
+  username: string;
+  password?: string;
+}
+export interface RemoteDesktopInput {
+  rdp: RemoteDesktopProfileInput | null;
+  vnc: RemoteDesktopProfileInput | null;
+}
+
 export interface Host {
   id: string;
   folder_id?: string | null;
@@ -13,6 +32,7 @@ export interface Host {
   last_connected_at?: string | null;
   os_icon?: string | null;
   jump_host_id?: string | null;
+  remote_desktop?: RemoteDesktopSettings | null;
   created_at: string;
   updated_at: string;
 }
@@ -30,6 +50,7 @@ export interface HostInput {
   tags: string[];
   os_icon?: string | null;
   jump_host_id?: string | null;
+  remote_desktop?: RemoteDesktopInput;
 }
 
 export interface KeychainItem {
@@ -317,6 +338,8 @@ export const api = {
   saveHost: (input: HostInput, hostId?: string) =>
     invoke<Host>("host_save", { input, hostId: hostId ?? null }),
   deleteHost: (id: string) => invoke<void>("host_delete", { id }),
+  getRemotePassword: (hostId: string, protocol: "rdp" | "vnc", address: string, port: number, username = "") =>
+    invoke<string | null>("host_remote_password", { hostId, protocol, address, port, username }),
   getHostPassword: (hostId: string) =>
     invoke<string>("host_get_password", { hostId }),
 
