@@ -1,6 +1,15 @@
 import type { hostsEn } from "../en/hosts";
 
 export const hostsZh: typeof hostsEn = {
+  remote: {
+    saveProfile: "保存连接设置",
+    passwordSaved: "密码已保存 — 留空以保留",
+    clearPassword: "删除已保存的密码",
+    invalidPort: "请输入 1 至 65535 的端口",
+    connectRdp: "连接 RDP",
+    connectVnc: "连接 VNC",
+    useSavedPassword: "使用已保存的密码",
+  },
   title: "主机与服务器",
   subtitle: "管理 SSH 主机、配置跳板机与身份凭据，一键快速连接。",
   newHost: "新建主机",
