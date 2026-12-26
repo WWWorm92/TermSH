@@ -17,6 +17,7 @@ export function useRemoteTouch(options:Options) {
   const fingers=useRef(new Map<number,Point>());
   const mode=useRef<Gesture>("idle");
   const start=useRef<Point>({x:0,y:0});
+  const startedInside=useRef(false);
   const last=useRef<RemotePoint>({x:0,y:0,inside:false});
   const timer=useRef<ReturnType<typeof setTimeout>|null>(null);
   const pinch=useRef<{view:Viewport;center:Point;distance:number}|null>(null);
@@ -71,8 +72,8 @@ export function useRemoteTouch(options:Options) {
     if(fingers.current.size>=2){beginPinch();return true;}
     start.current=point;mode.current="pending";
     const p=emitMove(point);
-    if(p?.inside&&callbacks.current.drag){callbacks.current.button(p,0,true);mode.current="drag";}
-    else if(p?.inside){
+    startedInside.current=Boolean(p?.inside);
+    if(p?.inside){
       timer.current=setTimeout(()=>{
         timer.current=null;
         if(mode.current!=="pending"||fingers.current.size!==1)return;
@@ -97,7 +98,11 @@ export function useRemoteTouch(options:Options) {
         update(zoomViewport(p.view,s,now.distance/p.distance,{x:p.center.x-cx,y:p.center.y-cy},{x:now.center.x-cx,y:now.center.y-cy}));
       }
     }else if(mode.current!=="suppressed"){
-      if(mode.current==="pending"&&touchMoved(start.current,point)){clearTimer();mode.current="move";}
+      if(mode.current==="pending"&&touchMoved(start.current,point)){
+        clearTimer();
+        if(callbacks.current.drag&&startedInside.current){callbacks.current.button(last.current,0,true);mode.current="drag";}
+        else mode.current="move";
+      }
       emitMove(point,mode.current==="drag");
     }
     return true;
@@ -108,7 +113,7 @@ export function useRemoteTouch(options:Options) {
     clearTimer();
     if(mode.current==="pending"&&!aborted){
       const p=emitMove({x:e.clientX,y:e.clientY});
-      if(p?.inside&&!touchMoved(start.current,{x:e.clientX,y:e.clientY})){callbacks.current.button(p,0,true);callbacks.current.button(p,0,false);}
+      if(startedInside.current&&p?.inside&&!touchMoved(start.current,{x:e.clientX,y:e.clientY})){callbacks.current.button(p,0,true);callbacks.current.button(p,0,false);}
     }else if(mode.current==="drag"){
       if(!aborted)emitMove({x:e.clientX,y:e.clientY},true);
       callbacks.current.button(last.current,0,false);
