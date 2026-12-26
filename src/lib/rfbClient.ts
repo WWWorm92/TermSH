@@ -6,6 +6,7 @@ type Callbacks = {
   send: (bytes: Uint8Array) => void;
   resize: (width: number, height: number) => void;
   rectangle: (x: number, y: number, width: number, height: number, pixels: Uint8ClampedArray<ArrayBuffer>) => void;
+  copyRect?: (x:number,y:number,w:number,h:number,sourceX:number,sourceY:number)=>void;
   error: (message: string) => void;
   ready: () => void;
   authenticate?: (challenge: Uint8Array) => Promise<Uint8Array>;
@@ -78,7 +79,7 @@ export class RfbClient {
         const n = v.getUint32(20); if (n > 1048576) throw Error("Invalid desktop name");
         if (b.length < 24+n) return false;
         this.size(v.getUint16(0),v.getUint16(2)); this.take(24+n);
-        this.cb.send(pixelFormat()); this.cb.send(encodings()); this.request(false);
+        this.cb.send(pixelFormat()); this.cb.send(encodings(!!this.cb.copyRect)); this.request(false);
         this.state = "message"; this.cb.ready(); return true;
       }
       case "message":
@@ -99,8 +100,15 @@ export class RfbClient {
         const x=v.getUint16(0), y=v.getUint16(2), w=v.getUint16(4), h=v.getUint16(6), encoding=v.getInt32(8);
         this.take(12);
         if (encoding === -223) { this.size(w,h); this.remaining--; return true; }
-        if (encoding !== 0 || !w || !h || x+w>this.width || y+h>this.height) throw Error("Invalid or unsupported rectangle");
-        this.rect={x,y,w,h}; this.state="pixels"; return true;
+        if ((encoding !== 0 && !(encoding === 1 && this.cb.copyRect)) || !w || !h || x+w>this.width || y+h>this.height) throw Error("Invalid or unsupported rectangle");
+        this.rect={x,y,w,h}; this.state=encoding===1?"copy":"pixels"; return true;
+      }
+      case "copy": {
+        if(b.length<4)return false;
+        const {x,y,w,h}=this.rect, sx=v.getUint16(0), sy=v.getUint16(2);
+        if(sx+w>this.width||sy+h>this.height)throw Error("Invalid CopyRect source");
+        this.take(4);this.cb.copyRect!(x,y,w,h,sx,sy);
+        this.remaining--;this.state="rectangle";return true;
       }
       case "pixels": {
         const {x,y,w,h}=this.rect, n=w*h*4;

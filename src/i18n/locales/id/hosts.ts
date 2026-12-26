@@ -2,6 +2,11 @@ import type { hostsEn } from "../en/hosts";
 
 export const hostsId: typeof hostsEn = {
   remote: {
+    keyboard: "Papan ketik",
+    rightClick: "Klik kanan",
+    leftClick: "Klik kiri",
+    scrollUp: "Gulir ke atas",
+    scrollDown: "Gulir ke bawah",
     connect: "Hubungkan",
     close: "Tutup",
     connected: "Terhubung",

@@ -1,7 +1,7 @@
 use ironrdp::{input::{Database, MouseButton, MousePosition, Operation, Scancode, WheelRotations}, pdu::input::fast_path::FastPathInputEvent};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum InputEvent {
     Move { x: u16, y: u16 },

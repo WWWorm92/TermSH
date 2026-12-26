@@ -1,3 +1,4 @@
+import { useLongPressMenu } from "../../hooks/useLongPressMenu";
 import { useState, useMemo, useEffect, useCallback, memo } from "react";
 import { useTranslation } from "react-i18next";
 import {
@@ -382,17 +383,17 @@ export function HostList({ active = true, onOpenTerminal, onOpenSftp, onOpenTunn
   return (
     <div
       onContextMenu={handleBackgroundContextMenu}
-      className="flex h-full w-full flex-col overflow-y-auto bg-[var(--canvas)] p-5 select-none"
+      className="flex h-full w-full flex-col overflow-y-auto bg-[var(--canvas)] p-3 sm:p-5 select-none"
     >
       {/* Folder create/rename modal */}
       <FolderModal />
 
       {/* Top Search & Actions Bar */}
       <div className="mb-6 flex flex-col gap-2.5 min-w-0">
-        <div className="flex items-center justify-between gap-3 min-w-0">
+        <div className="flex flex-col items-stretch gap-2 min-w-0 sm:flex-row sm:items-center sm:justify-between sm:gap-3">
           <div className="flex flex-1 items-center gap-2 min-w-0">
             {/* Search bar */}
-            <div className="relative min-w-[160px] sm:min-w-[220px] max-w-xs flex-1 shrink-0">
+            <div className="relative min-w-0 sm:min-w-[180px] sm:max-w-xs flex-1">
               <Search
                 size={14}
                 className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[var(--text-muted)]"
@@ -439,9 +440,9 @@ export function HostList({ active = true, onOpenTerminal, onOpenSftp, onOpenTunn
           </div>
 
           {/* Right Area: Grid/List Toggle + Actions */}
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="grid grid-cols-2 gap-2 sm:flex sm:items-center sm:shrink-0">
             {/* View Mode Toggle */}
-            <div className="flex items-center rounded-xl border border-[var(--border)] bg-[var(--surface-container)] p-0.5 shadow-sm">
+            <div className="hidden sm:flex items-center rounded-xl border border-[var(--border)] bg-[var(--surface-container)] p-0.5 shadow-sm">
               <button
                 type="button"
                 onClick={() => handleToggleView("grid")}
@@ -471,7 +472,7 @@ export function HostList({ active = true, onOpenTerminal, onOpenSftp, onOpenTunn
             <button
               type="button"
               onClick={() => openCreateFolderModal(selectedFolderId ?? undefined)}
-              className="flex items-center gap-1.5 rounded-xl border border-[var(--border)] bg-[var(--surface-high)] px-3.5 py-2 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--surface-highest)] transition-colors shadow-sm shrink-0 cursor-pointer"
+              className="flex min-w-0 items-center justify-center gap-1.5 rounded-xl border border-[var(--border)] bg-[var(--surface-high)] px-2 sm:px-3.5 py-2 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--surface-highest)] transition-colors shadow-sm shrink-0 cursor-pointer"
             >
               <FolderPlus size={14} />
               <span>{t("hosts.newGroup")}</span>
@@ -480,7 +481,7 @@ export function HostList({ active = true, onOpenTerminal, onOpenSftp, onOpenTunn
             <button
               type="button"
               onClick={() => openCreateModal(selectedFolderId ?? undefined)}
-              className="flex items-center gap-1.5 rounded-xl bg-[var(--primary)] px-3.5 py-2 text-xs font-semibold text-[var(--on-primary)] hover:bg-[var(--primary-hover)] transition-colors shadow-sm shrink-0 cursor-pointer"
+              className="flex min-w-0 items-center justify-center gap-1.5 rounded-xl bg-[var(--primary)] px-2 sm:px-3.5 py-2 text-xs font-semibold text-[var(--on-primary)] hover:bg-[var(--primary-hover)] transition-colors shadow-sm shrink-0 cursor-pointer"
             >
               <Plus size={15} strokeWidth={2.5} />
               <span>{t("hosts.newHost")}</span>
@@ -1101,10 +1102,12 @@ const HostCard = memo(function HostCard({
   onContextMenu,
 }: HostCardProps) {
   const { t } = useTranslation();
+  const gesture = useLongPressMenu(e => onContextMenu?.(e, host));
   return (
     <div
-      onClick={() => onConnect(host)}
-      onContextMenu={(e) => onContextMenu?.(e, host)}
+      {...gesture.handlers}
+      onClick={e => { if (!gesture.consumeClick(e)) onConnect(host); }}
+      onContextMenu={e => gesture.contextMenu(e)}
       className="group relative flex items-center justify-between rounded-2xl border border-[var(--border)] bg-[var(--surface-container)] p-3.5 hover:border-[var(--primary)]/60 transition-colors cursor-pointer shadow-sm hover:shadow-md select-none"
     >
       <div className="flex items-center gap-3.5 min-w-0 flex-1">

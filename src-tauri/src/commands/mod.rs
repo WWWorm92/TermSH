@@ -7,7 +7,10 @@ use crate::tunnel::TunnelManager;
 use crate::vault::VaultManager;
 use crate::ai::AiClient;
 use chrono::Utc;
-use keyring::Entry as KeyringEntry;
+#[cfg(not(target_os = "android"))]
+use keyring::{Entry as KeyringEntry, Error as KeyringError};
+#[cfg(target_os = "android")]
+use keyring_core::{Entry as KeyringEntry, Error as KeyringError};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 use std::sync::Arc;
@@ -139,7 +142,7 @@ pub(crate) fn unlock_from_keyring_internal(state: &AppState) -> Result<bool, Str
 
     let hex_key = match entry.get_password() {
         Ok(k) => k,
-        Err(keyring::Error::NoEntry) => return Ok(false),
+        Err(KeyringError::NoEntry) => return Ok(false),
         Err(e) => return Err(format!("Keyring read failed: {e}")),
     };
 
@@ -219,7 +222,7 @@ pub fn vault_keyring_has_key() -> Result<bool, String> {
         .map_err(|e| format!("Keyring init failed: {e}"))?;
     match entry.get_password() {
         Ok(_) => Ok(true),
-        Err(keyring::Error::NoEntry) => Ok(false),
+        Err(KeyringError::NoEntry) => Ok(false),
         Err(e) => Err(format!("Keyring read failed: {e}")),
     }
 }
@@ -275,7 +278,7 @@ pub fn vault_keyring_clear() -> Result<(), String> {
     let entry = KeyringEntry::new(KEYRING_SERVICE, KEYRING_USER)
         .map_err(|e| format!("Keyring init failed: {e}"))?;
     match entry.delete_credential() {
-        Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
+        Ok(()) | Err(KeyringError::NoEntry) => Ok(()),
         Err(e) => Err(format!("Failed to clear keyring entry: {e}")),
     }
 }
@@ -1401,15 +1404,37 @@ where
 }
 
 #[tauri::command]
-pub fn local_home_dir() -> String {
-    sftp::get_user_home()
+pub async fn local_home_dir(app: AppHandle) -> Result<String, String> {
+    #[cfg(target_os = "android")]
+    { let root = match crate::android_bridge::shared_sftp_root(&app)? { Some(path) => path, None => crate::android_bridge::sftp_root(&app)? }; return Ok(root.to_string_lossy().into_owned()); }
+    #[cfg(not(target_os = "android"))]
+    { let _ = app; Ok(sftp::get_user_home()) }
 }
 
 #[tauri::command]
-pub async fn local_list(path: Option<String>) -> Result<Vec<FileEntry>, String> {
-    let p = match path {
-        Some(s) if !s.trim().is_empty() => Path::new(&s).to_path_buf(),
-        _ => Path::new(&sftp::get_user_home()).to_path_buf(),
+pub async fn local_list(app: AppHandle, path: Option<String>) -> Result<Vec<FileEntry>, String> {
+    #[cfg(target_os = "android")]
+    let p = {
+        let private = crate::android_bridge::sftp_root(&app)?;
+        let shared = crate::android_bridge::shared_sftp_root(&app)?;
+        let home = shared.as_ref().unwrap_or(&private);
+        let selected = match path {
+            Some(s) if !s.trim().is_empty() => Path::new(&s).to_path_buf(),
+            _ => home.clone(),
+        };
+        let p = selected.canonicalize().map_err(|e| e.to_string())?;
+        if !p.starts_with(&private) && !shared.as_ref().is_some_and(|shared_root| p.starts_with(shared_root)) {
+            return Err("Enable phone storage access or use the Android file picker".into());
+        }
+        p
+    };
+    #[cfg(not(target_os = "android"))]
+    let p = {
+        let _ = app;
+        match path {
+            Some(s) if !s.trim().is_empty() => Path::new(&s).to_path_buf(),
+            _ => Path::new(&sftp::get_user_home()).to_path_buf(),
+        }
     };
     run_blocking(move || sftp::list_local_directory(&p)).await
 }
@@ -2257,7 +2282,7 @@ pub fn sync_secrets_save(auth_token: String, sync_password: String) -> Result<()
         .map_err(|e| format!("Keyring init failed: {e}"))?;
     if auth_token.is_empty() && sync_password.is_empty() {
         return match entry.delete_credential() {
-            Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
+            Ok(()) | Err(KeyringError::NoEntry) => Ok(()),
             Err(e) => Err(format!("Failed to clear sync secrets from OS keyring: {e}")),
         };
     }
@@ -2277,7 +2302,7 @@ pub fn sync_secrets_load() -> Result<Option<SyncSecrets>, String> {
         Ok(json) => serde_json::from_str(&json)
             .map(Some)
             .map_err(|_| "Sync secrets in OS keyring are corrupted".to_string()),
-        Err(keyring::Error::NoEntry) => Ok(None),
+        Err(KeyringError::NoEntry) => Ok(None),
         Err(e) => Err(format!("Keyring read failed: {e}")),
     }
 }

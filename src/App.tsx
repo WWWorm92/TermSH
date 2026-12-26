@@ -1,6 +1,9 @@
 import { useEffect, useState, useCallback, useRef, lazy, Suspense } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { LogicalSize } from "@tauri-apps/api/dpi";
+import { Server, Terminal, FolderOpen, KeyRound, Settings, Layers, Braces, Waypoints, Menu, X } from "lucide-react";
+import { useTranslation } from "react-i18next";
+import { api } from "./lib/api";
 import { useVaultStore } from "./stores/useVaultStore";
 import { useHostStore } from "./stores/useHostStore";
 import { useSessionStore, restoreSavedSessions } from "./stores/useSessionStore";
@@ -65,7 +68,88 @@ function PageView({
   );
 }
 
+const isAndroid = typeof navigator !== "undefined" && /Android/i.test(navigator.userAgent);
+
+function AndroidNavigation({ active, navigate, close }: {
+  active: ActiveTab; navigate: (tab: ActiveTab) => void; close: () => void;
+}) {
+  const { t, i18n } = useTranslation();
+  const closeRef = useRef<HTMLButtonElement>(null);
+  const ru = i18n.language.startsWith("ru");
+  const hasUpdate = useUpdateStore(s => s.hasUpdate);
+  useEffect(() => {
+    closeRef.current?.focus();
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") { event.preventDefault(); close(); }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [close]);
+  const items = [
+    { id: "hosts", icon: Server }, { id: "terminal", icon: Terminal },
+    { id: "sftp", icon: FolderOpen }, { id: "keychain", icon: KeyRound },
+    { id: "snippets", icon: Braces }, { id: "tunnels", icon: Waypoints },
+    { id: "workspaces", icon: Layers }, { id: "settings", icon: Settings },
+  ] as const;
+  return <div className="fixed inset-0 z-40 flex">
+    <button type="button" className="absolute inset-0 bg-black/55" aria-label={ru ? "Закрыть меню" : "Close menu"} onClick={close} tabIndex={-1} />
+    <aside id="android-navigation" role="dialog" aria-modal="true" aria-label={ru ? "Навигация" : "Navigation"}
+      className="relative flex h-full w-[min(82vw,304px)] flex-col border-r border-[var(--border)] bg-[var(--surface-low)] shadow-2xl pb-[env(safe-area-inset-bottom)] pt-[env(safe-area-inset-top)]">
+      <div className="flex min-h-14 shrink-0 items-center justify-between border-b border-[var(--border)] px-4">
+        <strong className="text-base text-[var(--primary)]">TermSH</strong>
+        <button ref={closeRef} type="button" onClick={close} aria-label={ru ? "Закрыть меню" : "Close menu"} className="flex h-11 w-11 items-center justify-center rounded-lg text-[var(--text-secondary)]"><X size={21} /></button>
+      </div>
+      <nav className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto p-3">
+        {items.map(({ id, icon: Icon }) => <button key={id} type="button" onClick={() => { navigate(id); close(); }}
+          className={`flex min-h-12 shrink-0 items-center gap-3 rounded-xl px-3 text-left text-sm font-medium ${id === active ? "bg-[var(--surface-high)] text-[var(--primary)]" : "text-[var(--text-secondary)] active:bg-[var(--surface-container)]"}`}
+          aria-current={id === active ? "page" : undefined}>
+          <Icon size={21} className="shrink-0" />
+          <span>{t(`nav.${id}`, { defaultValue: id === "terminal" ? (ru ? "Терминал" : "Terminal") : id })}</span>
+          {id === "settings" && hasUpdate ? <span className="ml-auto h-2.5 w-2.5 shrink-0 rounded-full bg-[var(--primary)]" aria-label={ru ? "Доступно обновление" : "Update available"} /> : id === active && <span className="ml-auto h-2 w-2 shrink-0 rounded-full bg-[var(--primary)]" />}
+        </button>)}
+      </nav>
+    </aside>
+  </div>;
+}
+
+function AndroidHeader({ terminal, menuOpen, openMenu }: { terminal: boolean; menuOpen: boolean; openMenu: () => void }) {
+  const { i18n } = useTranslation();
+  const hasUpdate = useUpdateStore(s => s.hasUpdate);
+  const tabs = useSessionStore(s => s.tabs);
+  const active = useSessionStore(s => s.activeTabId);
+  const choose = useSessionStore(s => s.setActiveTab);
+  const close = useSessionStore(s => s.closeSession);
+  return <header className="flex shrink-0 items-center gap-2 border-b border-[var(--border)] bg-[var(--surface-low)] px-3 py-2 pt-[max(8px,env(safe-area-inset-top))]">
+    <button type="button" aria-label={i18n.language.startsWith("ru") ? "Открыть меню" : "Open menu"} aria-expanded={menuOpen} aria-controls={menuOpen ? "android-navigation" : undefined} onClick={openMenu} className="relative flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-[var(--text-secondary)] active:bg-[var(--surface-container)]"><Menu size={23} />{hasUpdate && <span className="absolute right-1 top-1 h-2.5 w-2.5 rounded-full bg-[var(--primary)]" />}</button>
+    <strong className="shrink-0 text-sm text-[var(--primary)]">TermSH</strong>
+    {terminal && tabs.length > 0 && <>
+      <select aria-label="SSH session" value={active ?? ""} onChange={event => choose(event.target.value)}
+        className="min-w-0 flex-1 rounded-md bg-[var(--surface-container)] px-2 py-2 text-xs">
+        {tabs.map(tab => <option key={tab.id} value={tab.id}>{tab.hostLabel}</option>)}
+      </select>
+      <button type="button" className="p-2" aria-label="Close session" onClick={() => active && void close(active)}><X size={18} /></button>
+    </>}
+  </header>;
+}
+
+function AndroidTerminalKeys() {
+  const keys = [["Esc", "\x1b"], ["Tab", "\t"], ["Ctrl+C", "\x03"], ["Ctrl+D", "\x04"],
+    ["↑", "\x1b[A"], ["↓", "\x1b[B"], ["←", "\x1b[D"], ["→", "\x1b[C"], ["Enter", "\r"]];
+  const send = (data: string) => {
+    const { activeTabId, tabs } = useSessionStore.getState();
+    const tab = tabs.find(item => item.id === activeTabId);
+    if (!tab?.connected || tab.isLocal) return;
+    void api.writeSsh(tab.id, Array.from(new TextEncoder().encode(data))).catch(console.error);
+  };
+  return <div className="flex shrink-0 gap-1 overflow-x-auto border-t border-[var(--border)] bg-[var(--surface-low)] p-1.5 pb-[max(6px,env(safe-area-inset-bottom))]">
+    {keys.map(([label, code]) => <button key={label} type="button" onPointerDown={event => event.preventDefault()} onClick={() => send(code)}
+      className="min-h-9 shrink-0 rounded bg-[var(--surface-container)] px-3 font-mono text-xs">{label}</button>)}
+  </div>;
+}
+
 function App() {
+  const [androidMenuOpen, setAndroidMenuOpen] = useState(false);
+  const closeAndroidMenu = useCallback(() => setAndroidMenuOpen(false), []);
   const [vncTabs, setVncTabs] = useState<{id:string; address:string; port:number; hostId?: string; protocol?: "rdp" | "vnc"}[]>([]);
   const [activeVnc, setActiveVnc] = useState<string | null>(null);
   const [fullscreenRemote, setFullscreenRemote] = useState<string | null>(null);
@@ -114,6 +198,7 @@ function App() {
   // Enforce small minimum window size (480x360) so users can snap/tile to half screen
   // on sub-1080p displays (e.g. 1366x768 half is 683px, 1280x800 half is 640px).
   useEffect(() => {
+    if (isAndroid) return;
     getCurrentWindow()
       .setMinSize(new LogicalSize(480, 360))
       .catch(() => {});
@@ -121,7 +206,7 @@ function App() {
 
   useEffect(() => {
     refreshVault();
-    useUpdateStore.getState().init();
+    void useUpdateStore.getState().init();
   }, [refreshVault]);
 
   useEffect(() => {
@@ -164,6 +249,7 @@ function App() {
     return () => window.removeEventListener("contextmenu", handleGlobalContextMenu);
   }, []);
 
+  useEffect(() => { if (isAppLocked || !isUnlocked) closeAndroidMenu(); }, [isAppLocked, isUnlocked, closeAndroidMenu]);
   const showTerminal = activeNav === "terminal";
   const remoteFullscreen = Boolean(fullscreenRemote && fullscreenRemote === activeVnc && isUnlocked && !isAppLocked);
   const windowTransition = useRef(Promise.resolve());
@@ -172,7 +258,7 @@ function App() {
     if (fullscreenRemote && !remoteFullscreen) setFullscreenRemote(null);
   }, [fullscreenRemote, remoteFullscreen]);
   useEffect(() => {
-    if (!remoteFullscreen) return;
+    if (!remoteFullscreen || isAndroid) return;
     const win = getCurrentWindow();
     windowTransition.current = windowTransition.current.then(async () => {
       previousFullscreen.current = await win.isFullscreen();
@@ -193,17 +279,17 @@ function App() {
   },[activeVnc,isUnlocked,isAppLocked]);
 
   return (
-    <div className="flex h-screen w-screen flex-col overflow-hidden bg-[var(--canvas)] text-[var(--text-primary)]">
+    <div className="flex h-dvh w-screen flex-col overflow-hidden bg-[var(--canvas)] text-[var(--text-primary)]">
       {/* Invisible edge/corner handles restoring OS resize cursors on this frameless window */}
-      {!remoteFullscreen && <ResizeHandles />}
+      {!remoteFullscreen && !isAndroid && <ResizeHandles />}
 
       {/* Top Unified Frameless Window Bar (Termius-style: Menu + Tabs + Window Controls) */}
-      {!remoteFullscreen && <Header
+      {!remoteFullscreen && (isAndroid ? <AndroidHeader terminal={showTerminal && !activeVnc} menuOpen={androidMenuOpen} openMenu={() => setAndroidMenuOpen(true)} /> : <Header
         activeNav={activeNav}
         onGoHome={openHosts}
         onSelectTab={openTerminal}
         isTerminalActive={showTerminal}
-      />}
+      />)}
 
       {!remoteFullscreen && vncTabs.length > 0 && <div className="flex shrink-0 gap-2 overflow-x-auto p-1">
         <button onClick={() => setActiveVnc(null)}>Workspace</button>
@@ -212,7 +298,7 @@ function App() {
       {/* Main Workspace Body */}
       <div className="flex flex-1 overflow-hidden">
         {/* Left Obsidian Sidebar — hidden when terminal is active so terminal gets fullscreen width */}
-        {!remoteFullscreen && !showTerminal && (
+        {!remoteFullscreen && !showTerminal && !isAndroid && (
           <Sidebar
             activeNav={activeNav}
             onNavChange={handleNavChange}
@@ -285,6 +371,9 @@ function App() {
           )}
         </main>
       </div>
+
+      {isAndroid && showTerminal && !activeVnc && <AndroidTerminalKeys />}
+      {isAndroid && androidMenuOpen && isUnlocked && !isAppLocked && <AndroidNavigation active={activeNav} navigate={handleNavChange} close={closeAndroidMenu} />}
 
       {/* Full App Lock Screen (Header padlock): opaque overlay above everything,
           sessions/terminals keep running underneath */}

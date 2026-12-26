@@ -30,3 +30,14 @@ test("VNC requests stop while hidden and resume with the first full frame", asyn
   expect(sent.length).toBe(count+1);expect(sent.at(-1)?.[1]).toBe(1);
   expect(errors).toEqual([]);
 });
+
+test("VNC CopyRect supports fragmented packets", async () => {
+  const copies:number[][]=[], errors:string[]=[];
+  const client=new RfbClient({send:()=>{},resize:()=>{},rectangle:()=>{},copyRect:(...args)=>copies.push(args),error:e=>errors.push(e),ready:()=>{},authenticate:async()=>new Uint8Array(16)});
+  client.feed(new TextEncoder().encode("RFB 003.008\n"));
+  client.feed(Uint8Array.of(1,2));client.feed(new Uint8Array(16));await Promise.resolve();client.feed(new Uint8Array(4));
+  const init=new Uint8Array(24);const iv=new DataView(init.buffer);iv.setUint16(0,100);iv.setUint16(2,100);client.feed(init);
+  const update=new Uint8Array(20);const v=new DataView(update.buffer);v.setUint16(2,1);v.setUint16(4,20);v.setUint16(6,25);v.setUint16(8,10);v.setUint16(10,12);v.setInt32(12,1);v.setUint16(16,3);v.setUint16(18,4);
+  for(const byte of update)client.feed(Uint8Array.of(byte));
+  expect(copies).toEqual([[20,25,10,12,3,4]]);expect(errors).toEqual([]);
+});

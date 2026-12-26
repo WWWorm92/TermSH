@@ -215,3 +215,8 @@
 :root[data-termsh-theme="warm"] {
  --canvas:#383532; --surface:#403c38; --surface-low:#302d2a; --surface-container:#48433e; --surface-high:#555049; --surface-highest:#655e55; --border:#555049; --border-subtle:#655e55; --border-muted:#48433e; --primary:#e2b78a; --primary-hover:#f2cda7; --on-primary:#302218;
 }
+
+/* Native Android navigation remains fixed; two-finger gestures cannot zoom the whole WebView. */
+@media (pointer: coarse) {
+  html, body, #root { touch-action: pan-x pan-y; overscroll-behavior: none; -webkit-text-size-adjust: 100%; }
+}
