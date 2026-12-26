@@ -1,14 +1,14 @@
 import { useEffect, useRef, useState } from "react";
-import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { useTranslation } from "react-i18next";
-import { api } from "../../lib/api";
+import { api, type RdpInputEvent } from "../../lib/api";
+import { canvasPoint, enqueueRdpInput, rdpKey } from "../../lib/rdpInput";
 import { useHostStore } from "../../stores/useHostStore";
 
-type Props = { address: string; port: number; hostId?: string; onClose: () => void };
+type Props = { address: string; port: number; hostId?: string; active?: boolean; fullscreen?: boolean; onToggleFullscreen?: () => void; onClose: () => void };
 type Event = { id: string; event: string; width?: number; height?: number; pixels?: string; message?: string; fingerprint?: string };
 
-export function RdpView({address, port, hostId, onClose}: Props) {
+export function RdpView({address, port, hostId, active = true, fullscreen, onToggleFullscreen, onClose}: Props) {
   const { t } = useTranslation();
   const saved = useHostStore(s => s.hosts.find(h => h.id === hostId && h.address === address)?.remote_desktop?.rdp);
   const profile = saved?.port === port ? saved : undefined;
@@ -24,18 +24,55 @@ export function RdpView({address, port, hostId, onClose}: Props) {
   const [status, setStatus] = useState("Disconnected");
   const [busy, setBusy] = useState(false);
   const [ready, setReady] = useState(false);
+  const autoEligible = Boolean(hostId && profile?.credential_id && profile.username);
+  const autoAttempted = useRef(false);
+  const [showForm, setShowForm] = useState(!autoEligible);
+  const [connected, setConnected] = useState(false);
+  const live = useRef(false);
+  const mounted = useRef(false);
+  const activeRef = useRef(active);
+  activeRef.current = active;
+  const queue = useRef<RdpInputEvent[]>([]);
+  const sending = useRef(false);
+  const raf = useRef(0);
+  const pressed = useRef(new Map<string, RdpInputEvent>());
+  function schedule() {
+    if (raf.current || sending.current || !live.current || !queue.current.length) return;
+    raf.current = requestAnimationFrame(() => { raf.current = 0; void flush(); });
+  }
+  async function flush() {
+    const id = session.current;
+    if (!id || !live.current || sending.current) return;
+    sending.current = true;
+    try {
+      await api.sendRdpInput(id, queue.current.splice(0,128));
+    } catch (error) {
+      if (session.current === id && mounted.current) {
+        live.current = false; queue.current = []; setStatus(String(error)); setConnected(false);
+        void api.closeRdp(id).catch(() => {});
+      }
+    } finally { sending.current = false; schedule(); }
+  }
+  function send(event: RdpInputEvent) {
+    if (!live.current) return;
+    enqueueRdpInput(queue.current,event);
+    schedule();
+  }
+  function release() { pressed.current.clear(); send({kind:"release_all"}); }
+  useEffect(() => { if (!active) { release(); canvas.current?.blur(); } else if (connected) canvas.current?.focus(); }, [active, connected, fullscreen]);
+
   useEffect(() => {
-    let disposed = false;
+    let disposed = false; mounted.current = true;
     const subscription = listen<Event>("rdp-event", ({payload:e}) => {
       if (disposed || e.id !== session.current) return;
-      if (e.event === "connected") { setStatus("Connected · view only"); setPassword(""); }
+      if (e.event === "connected") { live.current = true; setConnected(true); setStatus("Connected"); setPassword(""); if (activeRef.current) canvas.current?.focus(); }
       if (e.event === "certificate" && e.fingerprint && /^[a-f0-9]{64}$/.test(e.fingerprint)) {
         pendingCert.current = true;
         setCandidate(e.fingerprint);
         setStatus("Certificate confirmation required");
       }
       if (e.event === "error" && !pendingCert.current) setStatus(e.message || "Connection failed");
-      if (e.event === "closed") { session.current = null; setBusy(false); setStatus(s => s.startsWith("Connected") ? "Disconnected" : s); }
+      if (e.event === "closed") { session.current = null; live.current = false; queue.current = []; pressed.current.clear(); setConnected(false); setBusy(false); setShowForm(!pendingCert.current); setStatus(s => s === "Connected" ? "Disconnected" : s); }
       if (e.event === "frame" && e.width && e.height && e.pixels && canvas.current) {
         const c = canvas.current;
         if (e.width * e.height > 16777216) return;
@@ -47,29 +84,52 @@ export function RdpView({address, port, hostId, onClose}: Props) {
         c.getContext("2d")?.putImageData(new ImageData(pixels,e.width,e.height),0,0);
       }
     });
-    void subscription.then(() => { if (!disposed) setReady(true); }).catch(e => setStatus(String(e)));
-    return () => { disposed = true; void subscription.then(fn => fn()).catch(()=>{}); if (session.current) void invoke("rdp_close",{id:session.current}).catch(()=>{}); };
+    void subscription.then(() => { if (!disposed) setReady(true); }).catch(e => { if (!disposed) {setStatus(String(e)); setShowForm(true);} });
+    return () => { disposed = true; mounted.current = false; live.current = false; cancelAnimationFrame(raf.current); raf.current=0; queue.current=[]; pressed.current.clear(); void subscription.then(fn => fn()).catch(()=>{}); if (session.current) void api.closeRdp(session.current).catch(()=>{}); session.current=null; };
   }, []);
   async function connect(pin = fingerprint) {
-    pendingCert.current = false; setCandidate("");
+    if (session.current) return;
+    pendingCert.current = false; setCandidate(""); setShowForm(false);
     const id = crypto.randomUUID(); session.current = id; setBusy(true); setStatus("Connecting…");
     try {
       const secret = password || (hostId && profile?.credential_id && profile.username === username ? await api.getRemotePassword(hostId,"rdp",address,port,username) ?? "" : "");
-      await invoke("rdp_open",{id,address,port,username,password:secret,fingerprint:pin.trim() || null});
+      if (!mounted.current || session.current !== id) return;
+      if (!secret && profile?.credential_id && profile.username === username) throw new Error(t("hosts.remote.savedPasswordMissing"));
+      await api.openRdp(id,address,port,username,secret,pin.trim() || null);
+      if (!mounted.current || session.current !== id) void api.closeRdp(id).catch(()=>{});
     }
-    catch(e) { session.current = null; setBusy(false); setStatus(String(e)); }
+    catch(e) { if (mounted.current && session.current === id) {session.current = null; setBusy(false); setShowForm(true); setStatus(String(e));} }
   }
-  return <div className="flex h-full flex-col gap-2 p-2">
+  useEffect(() => {
+    if (ready && active && autoEligible && !autoAttempted.current) {
+      autoAttempted.current = true; void connect();
+    }
+  }, [ready, active, autoEligible]);
+  return <div className="flex h-full min-h-0 flex-col gap-2 p-2">
     <div className="flex flex-wrap items-center gap-2">
       <span>RDP · {address}:{port} · {status}</span>
+      {connected && <button onClick={() => { release(); for (const scan of [0x1d,0x38,0xe053]) send({kind:"key",scan,down:true}); for (const scan of [0xe053,0x38,0x1d]) send({kind:"key",scan,down:false}); canvas.current?.focus(); }}>Ctrl+Alt+Del</button>}
+      <button onClick={onToggleFullscreen}>{t(fullscreen ? "hosts.remote.exitFullscreen" : "hosts.remote.fullscreen")}</button>
       <button onClick={onClose}>Close</button>
     </div>
-    {!busy && candidate && <div className="flex flex-col gap-2 rounded border p-3"><strong>{fingerprint ? "Warning: server certificate changed" : "Untrusted RDP certificate"}</strong><span>Verify this SHA256 fingerprint with your server administrator before trusting it.</span><code className="break-all">{candidate}</code><label><input type="checkbox" checked={remember} onChange={e=>setRemember(e.target.checked)}/> Remember certificate for this host and port</label><div className="flex gap-3"><button onClick={()=>{setCandidate("");setPassword("");pendingCert.current=false;setStatus("Certificate rejected");}}>Cancel</button><button onClick={()=>{const pin=candidate;if(remember)localStorage.setItem(trustKey,pin);else localStorage.removeItem(trustKey);setFingerprint(pin);void connect(pin);}}>Trust and connect</button></div></div>}
-    {!busy && !candidate && <form className="flex flex-wrap gap-2" onSubmit={e=>{e.preventDefault();void connect();}}>
+    {!busy && candidate && <div className="flex flex-col gap-2 rounded border p-3"><strong>{fingerprint ? "Warning: server certificate changed" : "Untrusted RDP certificate"}</strong><span>Verify this SHA256 fingerprint with your server administrator before trusting it.</span><code className="break-all">{candidate}</code><label><input type="checkbox" checked={remember} onChange={e=>setRemember(e.target.checked)}/> Remember certificate for this host and port</label><div className="flex gap-3"><button onClick={()=>{setCandidate("");setPassword("");pendingCert.current=false;setShowForm(true);setStatus("Certificate rejected");}}>Cancel</button><button onClick={()=>{const pin=candidate;if(remember)localStorage.setItem(trustKey,pin);else localStorage.removeItem(trustKey);setFingerprint(pin);void connect(pin);}}>Trust and connect</button></div></div>}
+    {showForm && !busy && !candidate && <form className="flex flex-wrap gap-2" onSubmit={e=>{e.preventDefault();void connect();}}>
       <input aria-label="Username" placeholder="Username" value={username} onChange={e=>setUsername(e.target.value)} required/>
       <input aria-label="Password" placeholder={profile?.credential_id && profile.username === username ? t("hosts.remote.useSavedPassword") : "Password"} type="password" value={password} onChange={e=>setPassword(e.target.value)}/>
       <button disabled={!ready}>Connect</button>
     </form>}
-    <div className="min-h-0 flex-1 overflow-auto"><canvas ref={canvas} className="max-h-full max-w-full object-contain"/></div>
+    <div className="min-h-0 flex-1 overflow-hidden bg-black" style={{visibility:connected?"visible":"hidden"}}>
+      <canvas ref={canvas} tabIndex={0} className="h-full w-full object-contain outline-none" style={{touchAction:"none"}}
+        onContextMenu={e=>e.preventDefault()}
+        onPointerDown={e=>{const p=canvasPoint(e.currentTarget,e.clientX,e.clientY);if(!p.inside)return;e.preventDefault();e.currentTarget.focus();e.currentTarget.setPointerCapture(e.pointerId);send({kind:"button",x:p.x,y:p.y,button:e.button,down:true});}}
+        onPointerMove={e=>{const p=canvasPoint(e.currentTarget,e.clientX,e.clientY);if(p.inside||e.buttons)send({kind:"move",x:p.x,y:p.y});}}
+        onPointerUp={e=>{const p=canvasPoint(e.currentTarget,e.clientX,e.clientY);send({kind:"button",x:p.x,y:p.y,button:e.button,down:false});}}
+        onPointerCancel={release}
+        onWheel={e=>{const p=canvasPoint(e.currentTarget,e.clientX,e.clientY);if(!p.inside)return;if(e.deltaY)send({kind:"wheel",x:p.x,y:p.y,units:e.deltaY<0?120:-120,vertical:true});if(e.deltaX)send({kind:"wheel",x:p.x,y:p.y,units:e.deltaX>0?120:-120,vertical:false});}}
+        onKeyDown={e=>{const k=rdpKey(e.code,e.key,true);if(k){e.preventDefault();e.stopPropagation();pressed.current.set(e.code,k);send(k);}}}
+        onKeyUp={e=>{const k=pressed.current.get(e.code);if(k&&(k.kind==="key"||k.kind==="unicode")){e.preventDefault();e.stopPropagation();pressed.current.delete(e.code);send({...k,down:false});}}}
+        onBlur={release}
+      />
+    </div>
   </div>;
 }

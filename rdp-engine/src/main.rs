@@ -3,6 +3,8 @@ use ironrdp::{connector, pdu::{gcc::{ConnectionType, KeyboardType, RdpVersion}, 
 use serde::Deserialize;
 use std::{io::{self, BufRead, Read, Write}, net::{TcpStream, ToSocketAddrs}, sync::Arc, time::Duration};
 use x509_cert::der::Decode;
+mod remote_input;
+use remote_input::{InputEvent, apply_event};
 
 #[derive(Deserialize)]
 struct Request { host: String, port: u16, username: String, password: String, domain: Option<String>, fingerprint: Option<String> }
@@ -92,8 +94,25 @@ fn connect(req: Request) -> Result<()> {
         .and_then(connector::ConnectionOutcome::into_connected).context("RDP authentication and activation")?;
     println!("{}", serde_json::json!({"event":"connected","width":result.desktop_size.width,"height":result.desktop_size.height}));
     io::stdout().flush()?;
-    // Idle desktops need not send packets every 15 seconds.
-    framed.get_inner_mut().0.sock.set_read_timeout(None)?;
+    // Keep TLS and the RDP state machine on one thread. A short read timeout
+    // lets the worker service queued input even when the desktop is idle.
+    framed.get_inner_mut().0.sock.set_read_timeout(Some(Duration::from_millis(20)))?;
+    let (input_tx, input_rx) = std::sync::mpsc::sync_channel::<Vec<InputEvent>>(32);
+    std::thread::spawn(move || {
+        let stdin = io::stdin();
+        let mut reader = stdin.lock();
+        loop {
+            let mut line = String::new();
+            match (&mut reader).take(65536).read_line(&mut line) {
+                Ok(0) | Err(_) => break,
+                Ok(_) if !line.ends_with('\n') => break,
+                Ok(_) => {}
+            }
+            let Ok(events) = serde_json::from_str::<Vec<InputEvent>>(&line) else { break; };
+            if events.len() > 128 || input_tx.send(events).is_err() { break; }
+        }
+    });
+    let mut input_state = ironrdp::input::Database::new();
     use ironrdp::session::{ActiveStageBuilder, ActiveStageOutput, image::DecodedImage};
     let mut image = DecodedImage::new(ironrdp::graphics::image_processing::PixelFormat::RgbA32, result.desktop_size.width, result.desktop_size.height);
     let mut stage = ActiveStageBuilder {
@@ -103,7 +122,27 @@ fn connect(req: Request) -> Result<()> {
         enable_server_pointer: result.enable_server_pointer, pointer_software_rendering: result.pointer_software_rendering,
     }.build();
     loop {
-        let (action, payload) = framed.read_pdu().context("Read active-session RDP packet")?;
+        // Bound each drain so continuous mouse motion cannot starve the server.
+        for _ in 0..4 {
+            match input_rx.try_recv() {
+                Ok(batch) => {
+                    let mut events = Vec::new();
+                    for event in batch {
+                        events.extend(apply_event(&mut input_state, event, image.width(), image.height()));
+                    }
+                    for output in stage.process_fastpath_input(&mut image, &events).context("Send RDP input")? {
+                        if let ActiveStageOutput::ResponseFrame(frame) = output { framed.write_all(&frame)?; }
+                    }
+                }
+                Err(std::sync::mpsc::TryRecvError::Empty) => break,
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => return Ok(()),
+            }
+        }
+        let (action, payload) = match framed.read_pdu() {
+            Ok(pdu) => pdu,
+            Err(e) if matches!(e.kind(), io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut) => continue,
+            Err(e) => return Err(e).context("Read active-session RDP packet"),
+        };
         for output in stage.process(&mut image, action, &payload, framed.last_read_at()).context("Process RDP graphics or channel packet")? {
             match output {
                 ActiveStageOutput::ResponseFrame(frame) => framed.write_all(&frame)?,

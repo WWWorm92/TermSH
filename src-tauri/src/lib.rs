@@ -72,8 +72,32 @@ async fn identify_remote_desktop(address: String, port: u16, protocol: String) -
 }
 
 // VNC transport: raw TCP through Tauri IPC, usable from desktop and mobile WebViews.
+#[derive(Debug, serde::Deserialize, serde::Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub(crate) enum RdpInput {
+    Move { x: u16, y: u16 },
+    Button { x: u16, y: u16, button: u8, down: bool },
+    Wheel { x: u16, y: u16, units: i16, vertical: bool },
+    Key { scan: u16, down: bool },
+    Unicode { codepoint: u32, down: bool },
+    ReleaseAll,
+}
+
+struct RdpProcess {
+    cancel: tokio::sync::oneshot::Sender<()>,
+    input: tokio::sync::mpsc::Sender<Vec<RdpInput>>,
+}
+
 #[derive(Default)]
-struct RdpProcesses(tokio::sync::Mutex<std::collections::HashMap<String, tokio::sync::oneshot::Sender<()>>>);
+pub(crate) struct RdpProcesses(tokio::sync::Mutex<std::collections::HashMap<String, RdpProcess>>);
+
+impl RdpProcesses {
+    pub(crate) async fn send(&self, id: &str, events: Vec<RdpInput>) -> Result<(), String> {
+        if events.is_empty() || events.len() > 128 { return Err("Invalid RDP input batch".into()); }
+        let sender = self.0.lock().await.get(id).map(|p| p.input.clone()).ok_or("RDP session closed")?;
+        sender.try_send(events).map_err(|e| e.to_string())
+    }
+}
 
 #[tauri::command]
 async fn rdp_open(app: tauri::AppHandle, state: tauri::State<'_, RdpProcesses>, id: String, address: String, port: u16, username: String, password: String, fingerprint: Option<String>) -> Result<(), String> {
@@ -93,9 +117,9 @@ async fn rdp_open(app: tauri::AppHandle, state: tauri::State<'_, RdpProcesses>, 
     let output = child.stdout.take().ok_or("Missing stdout")?;
     let request = serde_json::json!({"host":address,"port":port,"username":username,"password":password,"fingerprint":fingerprint});
     input.write_all(format!("{}\n", request).as_bytes()).await.map_err(|e| e.to_string())?;
-    drop(input);
     let (cancel, cancelled) = tokio::sync::oneshot::channel();
-    sessions.insert(id.clone(), cancel);
+    let (input_tx, mut input_rx) = tokio::sync::mpsc::channel::<Vec<RdpInput>>(32);
+    sessions.insert(id.clone(), RdpProcess { cancel, input: input_tx });
     drop(sessions);
     tauri::async_runtime::spawn(async move {
         let mut reader = tokio::io::BufReader::new(output);
@@ -117,7 +141,19 @@ async fn rdp_open(app: tauri::AppHandle, state: tauri::State<'_, RdpProcesses>, 
             }
             Ok::<(), std::io::Error>(())
         };
-        tokio::select! { result = work => { if let Err(e) = result { let _ = app.emit("rdp-event", serde_json::json!({"id":id,"event":"error","message":e.to_string()})); } }, _ = cancelled => {} }
+        let write_input = async {
+            while let Some(events) = input_rx.recv().await {
+                let mut data = serde_json::to_vec(&events).map_err(std::io::Error::other)?;
+                data.push(b'\n');
+                input.write_all(&data).await?;
+            }
+            Ok::<(), std::io::Error>(())
+        };
+        tokio::select! {
+            result = work => { if let Err(e) = result { let _ = app.emit("rdp-event", serde_json::json!({"id":id,"event":"error","message":e.to_string()})); } },
+            result = write_input => { if let Err(e) = result { let _ = app.emit("rdp-event", serde_json::json!({"id":id,"event":"error","message":e.to_string()})); } },
+            _ = cancelled => {}
+        }
         let _ = child.kill().await;
         app.state::<RdpProcesses>().0.lock().await.remove(&id);
         let _ = app.emit("rdp-event", serde_json::json!({"id":id,"event":"closed"}));
@@ -127,7 +163,7 @@ async fn rdp_open(app: tauri::AppHandle, state: tauri::State<'_, RdpProcesses>, 
 
 #[tauri::command]
 async fn rdp_close(state: tauri::State<'_, RdpProcesses>, id: String) -> Result<(), String> {
-    if let Some(cancel) = state.0.lock().await.remove(&id) { let _ = cancel.send(()); }
+    if let Some(process) = state.0.lock().await.remove(&id) { let _ = process.cancel.send(()); }
     Ok(())
 }
 
@@ -247,6 +283,7 @@ pub fn run() {
             identify_remote_desktop,
             rdp_open,
             rdp_close,
+            commands::rdp_input,
             vnc_transport_open,
             vnc_transport_write,
             vnc_transport_close,

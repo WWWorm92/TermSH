@@ -2,6 +2,9 @@ import type { hostsEn } from "../en/hosts";
 
 export const hostsZh: typeof hostsEn = {
   remote: {
+    fullscreen: "全屏",
+    exitFullscreen: "退出全屏",
+    savedPasswordMissing: "已保存的密码不可用，请重新输入。",
     saveProfile: "保存连接设置",
     passwordSaved: "密码已保存 — 留空以保留",
     clearPassword: "删除已保存的密码",

@@ -2,6 +2,9 @@ import type { hostsEn } from "../en/hosts";
 
 export const hostsId: typeof hostsEn = {
   remote: {
+    fullscreen: "Layar penuh",
+    exitFullscreen: "Keluar dari layar penuh",
+    savedPasswordMissing: "Kata sandi tersimpan tidak tersedia. Masukkan kembali.",
     saveProfile: "Simpan pengaturan koneksi",
     passwordSaved: "Kata sandi tersimpan — kosongkan untuk mempertahankan",
     clearPassword: "Hapus kata sandi tersimpan",

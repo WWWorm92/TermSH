@@ -1,5 +1,8 @@
 export const hostsRu = {
   remote: {
+    fullscreen: "На весь экран",
+    exitFullscreen: "Выйти из полноэкранного режима",
+    savedPasswordMissing: "Сохранённый пароль недоступен. Введи его заново.",
     saveProfile: "Запоминать настройки подключения",
     passwordSaved: "Пароль сохранён — оставь поле пустым",
     clearPassword: "Удалить сохранённый пароль",

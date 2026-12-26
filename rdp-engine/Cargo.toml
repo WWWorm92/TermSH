@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2021"
 
 [dependencies]
-ironrdp = { version = "=0.19.0", features = ["connector", "session", "graphics", "dvc"] }
+ironrdp = { version = "=0.19.0", features = ["connector", "session", "graphics", "dvc", "input"] }
 anyhow = "1"
 ironrdp-blocking = "=0.14.0"
 ironrdp-egfx = "=0.6.0"
