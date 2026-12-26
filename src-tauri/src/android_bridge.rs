@@ -150,3 +150,13 @@ pub async fn android_import_sftp_file(_uri: String) -> Result<String, String> { 
 #[cfg(not(target_os = "android"))]
 #[tauri::command]
 pub async fn android_export_sftp_file(_uri: String, _path: String) -> Result<String, String> { Err("Android only".into()) }
+
+#[cfg(target_os = "android")]
+#[tauri::command]
+pub async fn android_remote_fullscreen(app: tauri::AppHandle, enabled: bool) -> Result<(), String> {
+    call(&app, "remoteFullscreen", serde_json::json!({"enabled": enabled})).map(|_| ())
+}
+
+#[cfg(not(target_os = "android"))]
+#[tauri::command]
+pub async fn android_remote_fullscreen(enabled: bool) -> Result<(), String> { let _ = enabled; Err("Android only".into()) }

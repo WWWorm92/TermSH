@@ -2,6 +2,7 @@ package com.wworm92.termsh
 
 import android.app.Activity
 import android.content.Intent
+import android.content.pm.ActivityInfo
 import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -32,8 +33,32 @@ class CopyArgs {
     lateinit var path: String
 }
 
+@InvokeArg
+class RemoteFullscreenArgs {
+    var enabled: Boolean = false
+}
+
 @TauriPlugin
 class TermshBridgePlugin(private val activity: Activity) : Plugin(activity) {
+    private var previousRemoteOrientation: Int? = null
+
+    @Command
+    fun remoteFullscreen(invoke: Invoke) {
+        activity.runOnUiThread {
+            try {
+                val args = invoke.parseArgs(RemoteFullscreenArgs::class.java)
+                if (args.enabled) {
+                    if (previousRemoteOrientation == null) previousRemoteOrientation = activity.requestedOrientation
+                    activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                } else {
+                    previousRemoteOrientation?.let { activity.requestedOrientation = it }
+                    previousRemoteOrientation = null
+                }
+                answer(invoke, "ok")
+            } catch (e: Exception) { invoke.reject(e.message ?: "Cannot change remote desktop orientation") }
+        }
+    }
+
     private fun answer(invoke: Invoke, status: String) {
         invoke.resolve(JSObject().apply { put("status", status) })
     }

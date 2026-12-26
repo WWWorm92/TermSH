@@ -1,5 +1,9 @@
 export const hostsEn = {
   remote: {
+    dragMode: "Drag",
+    zoomIn: "Zoom in",
+    zoomOut: "Zoom out",
+    resetZoom: "Reset zoom",
     keyboard: "Keyboard",
     rightClick: "Right click",
     leftClick: "Left click",
