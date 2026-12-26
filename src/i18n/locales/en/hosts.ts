@@ -1,5 +1,10 @@
 export const hostsEn = {
   remote: {
+    keyboard: "Keyboard",
+    rightClick: "Right click",
+    leftClick: "Left click",
+    scrollUp: "Scroll up",
+    scrollDown: "Scroll down",
     connect: "Connect",
     close: "Close",
     connected: "Connected",

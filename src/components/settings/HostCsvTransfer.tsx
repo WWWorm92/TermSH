@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import { api } from "../../lib/api";
@@ -32,14 +32,23 @@ export function HostCsvTransfer() {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [passwords, setPasswords] = useState(false);
-  async function transfer(importing: boolean) {
+  const fileInput = useRef<HTMLInputElement>(null);
+  const isAndroid = /Android/i.test(navigator.userAgent);
+  async function transfer(importing: boolean, androidFile?: File) {
     setBusy(true); setMessage("");
     let added = 0;
     try {
       if (importing) {
-        const path = await open({ multiple: false, filters: [{ name: "CSV", extensions: ["csv"] }] });
-        if (typeof path !== "string") return;
-        const [header, ...rows] = parseCsv(await api.readLocalFile(path));
+        let contents: string;
+        if (androidFile) {
+          if (androidFile.size > 10 * 1024 * 1024) throw new Error(ru ? "CSV больше 10 МБ" : "CSV exceeds 10 MB");
+          contents = await androidFile.text();
+        } else {
+          const path = await open({ multiple: false, filters: [{ name: "CSV", extensions: ["csv"] }] });
+          if (typeof path !== "string") return;
+          contents = await api.readLocalFile(path);
+        }
+        const [header, ...rows] = parseCsv(contents);
         if (!header) throw new Error("Empty CSV");
         const keys = header.map(s => s.trim().toLowerCase().replace(/[ _-]/g, ""));
         const get = (row: string[], ...names: string[]) => {
@@ -96,7 +105,12 @@ export function HostCsvTransfer() {
     <h3 className="text-sm font-semibold">{ru?"Импорт и экспорт хостов":"Import and export hosts"}</h3>
     <p className="text-xs text-[var(--text-muted)]">{ru?"CSV: адреса, логины, порты и группы. SSH-ключи не переносятся.":"CSV: addresses, usernames, ports and groups. SSH keys are not transferred."}</p>
     <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={passwords} onChange={e=>setPasswords(e.target.checked)} />{ru?"Экспортировать пароли (открытый текст!)":"Export passwords (plaintext!)"}</label>
-    <div className="flex gap-2">{[true,false].map(v=><button key={String(v)} disabled={busy} onClick={()=>void transfer(v)} className="rounded-lg border border-[var(--border)] bg-[var(--surface-high)] px-4 py-2 text-xs disabled:opacity-50">{v?(ru?"Импорт CSV":"Import CSV"):(ru?"Экспорт CSV":"Export CSV")}</button>)}</div>
+    {isAndroid && <input ref={fileInput} type="file" accept=".csv,text/csv,text/plain" className="hidden" onChange={event => {
+      const file = event.currentTarget.files?.[0];
+      event.currentTarget.value = "";
+      if (file) void transfer(true, file);
+    }} />}
+    <div className="flex gap-2">{[true,false].map(v=><button key={String(v)} disabled={busy} onClick={()=>{ if (v && isAndroid) fileInput.current?.click(); else void transfer(v); }} className="rounded-lg border border-[var(--border)] bg-[var(--surface-high)] px-4 py-2 text-xs disabled:opacity-50">{v?(ru?"Импорт CSV":"Import CSV"):(ru?"Экспорт CSV":"Export CSV")}</button>)}</div>
     {message && <p role="status" className="text-xs break-words">{message}</p>}
   </section>;
 }

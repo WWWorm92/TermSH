@@ -2,6 +2,11 @@ import type { hostsEn } from "../en/hosts";
 
 export const hostsZh: typeof hostsEn = {
   remote: {
+    keyboard: "键盘",
+    rightClick: "右键",
+    leftClick: "左键",
+    scrollUp: "向上滚动",
+    scrollDown: "向下滚动",
     connect: "连接",
     close: "关闭",
     connected: "已连接",

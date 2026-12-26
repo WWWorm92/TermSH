@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.10.21] - 2026-12-26
+
+- Android ARM64 signed release channel restored from the main branch; RDP runs natively in-process with bounded frame rate and resolution, VNC uses the existing binary transport.
+- Touch long-press host menus, soft keyboard, pointer button selection, scrolling and special keys for remote desktops.
+- VNC CopyRect reduces network transfers for window movement and scrolling. Android native installer, storage bridge and mobile navigation preserved.
+
 ## [0.10.20] - 2026-12-26
 
 ### Changed

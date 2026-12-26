@@ -27,6 +27,7 @@ interface FilePaneProps {
   subtitle?: string;
   headerLeft?: React.ReactNode;
   path: string;
+  rootPath?: string;
   entries: FileEntry[];
   loading: boolean;
   selectedFiles: FileEntry[];
@@ -55,7 +56,7 @@ type SortDir = "asc" | "desc";
 // exact; rows only participate in layout for the visible slice.
 const ROW_HEIGHT = 30;
 const GRID_COLS =
-  "grid grid-cols-[minmax(0,1fr)_5rem_8rem_5rem_2rem] items-center";
+  "grid grid-cols-[minmax(0,1fr)_4.5rem_2rem] sm:grid-cols-[minmax(0,1fr)_5rem_8rem_5rem_2rem] items-center";
 const OVERSCAN_ROWS = 8;
 
 function SortHeaderCell({
@@ -102,6 +103,7 @@ export const FilePane = memo(function FilePane({
   subtitle,
   headerLeft,
   path,
+  rootPath,
   entries,
   loading,
   selectedFiles,
@@ -426,7 +428,7 @@ export const FilePane = memo(function FilePane({
     >
       {(dragOver || nativeDropActive) && <div className="pointer-events-none absolute bottom-3 left-1/2 z-20 -translate-x-1/2 rounded-lg bg-[var(--primary)] px-3 py-1.5 text-xs font-semibold text-black shadow-lg">{t("sftp.dropToCopy", { defaultValue: "Drop to copy" })}</div>}
       {/* Pane Header */}
-      <div className="flex items-center justify-between gap-2 border-b border-[var(--border)] bg-[var(--card)] px-3 py-2 min-h-[44px]">
+      <div className="flex flex-col items-stretch gap-1 sm:flex-row sm:items-center sm:justify-between sm:gap-2 border-b border-[var(--border)] bg-[var(--card)] px-2 sm:px-3 py-1.5 sm:py-2 min-h-[44px]">
         <div className="flex min-w-0 flex-1 items-center gap-2">
           {headerLeft ? (
             headerLeft
@@ -451,7 +453,7 @@ export const FilePane = memo(function FilePane({
             </span>
           )}
         </div>
-        <div className="flex shrink-0 items-center gap-1">
+        <div className="flex shrink-0 items-center justify-end gap-1">
           <button
             onClick={() => {
               if (isFilterOpen) {
@@ -505,7 +507,7 @@ export const FilePane = memo(function FilePane({
           )}
           <button
             onClick={() => onNavigate(parentPath(path))}
-            disabled={disabled || path === "/" || !path}
+            disabled={disabled || path === "/" || path === rootPath || !path}
             title={t("sftp.goUp")}
             className="rounded p-1 text-[var(--text-muted)] hover:bg-[var(--border)] hover:text-white disabled:opacity-30 cursor-pointer"
           >
@@ -532,7 +534,7 @@ export const FilePane = memo(function FilePane({
 
       {/* Path Breadcrumb Bar */}
       <div className="border-b border-[var(--border)] bg-[var(--background)] px-3 py-1 text-[11px] font-mono text-[var(--text-muted)] truncate">
-        {path || "/"}
+        {rootPath && path.startsWith(rootPath) ? (path.slice(rootPath.length) || "/") : (path || "/")}
       </div>
 
       {/* New Folder Inline Form */}
@@ -621,7 +623,7 @@ export const FilePane = memo(function FilePane({
                 sortKey={sortKey}
                 sortDir={sortDir}
                 onSort={handleSortClick}
-                className="pr-3 text-right"
+                className="hidden sm:block pr-3 text-right"
               />
               <SortHeaderCell
                 label={t("sftp.colKind")}
@@ -629,7 +631,7 @@ export const FilePane = memo(function FilePane({
                 sortKey={sortKey}
                 sortDir={sortDir}
                 onSort={handleSortClick}
-                className="pr-2 text-right"
+                className="hidden sm:block pr-2 text-right"
               />
               <div role="columnheader" />
             </div>
@@ -879,10 +881,10 @@ const FileRow = memo(function FileRow({
       <div role="gridcell" className="pr-2 text-right text-[11px] text-[var(--text-muted)]">
         {entry.is_dir ? "-" : formatBytes(entry.size)}
       </div>
-      <div role="gridcell" className="pr-3 text-right text-[11px] text-[var(--text-muted)]">
+      <div role="gridcell" className="hidden sm:block pr-3 text-right text-[11px] text-[var(--text-muted)]">
         {formatDate(entry.modified)}
       </div>
-      <div role="gridcell" className="pr-2 text-right text-[11px] text-[var(--text-muted)]">
+      <div role="gridcell" className="hidden sm:block pr-2 text-right text-[11px] text-[var(--text-muted)]">
         {entry.is_dir ? t("sftp.kindFolder") : t("sftp.kindFile")}
       </div>
       <div role="gridcell" className="pr-2 text-right">

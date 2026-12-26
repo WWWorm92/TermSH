@@ -1,3 +1,4 @@
+import { useLongPressMenu } from "../../hooks/useLongPressMenu";
 import { memo } from "react";
 import { useTranslation } from "react-i18next";
 import { FolderOpen } from "lucide-react";
@@ -24,10 +25,12 @@ export const HostListRow = memo(function HostListRow({
   onContextMenu,
 }: HostListRowProps) {
   const { t } = useTranslation();
+  const gesture = useLongPressMenu(e => onContextMenu?.(e, host));
   return (
     <div
-      onClick={() => onConnect(host)}
-      onContextMenu={(e) => onContextMenu?.(e, host)}
+      {...gesture.handlers}
+      onClick={e => { if (!gesture.consumeClick(e)) onConnect(host); }}
+      onContextMenu={gesture.contextMenu}
       className="group flex items-center gap-3.5 rounded-xl border border-[var(--border)] bg-[var(--surface-container)] px-3.5 py-2 hover:border-[var(--primary)]/60 hover:bg-[var(--surface-high)]/60 transition-all cursor-pointer select-none shadow-xs"
     >
       {/* 1. OS Distro Icon with minimal top-left status dot */}

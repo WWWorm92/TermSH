@@ -122,17 +122,17 @@ export function ConnectionProgress({
     // `justify-center` lets it start at the top and scroll once it overflows.
     // `container-type: size` lets the log box size itself from the pane height.
     <div
-      className="absolute inset-0 z-20 flex flex-col items-center overflow-y-auto bg-[#0d1117] px-4 py-4 text-[var(--text-primary)] select-none"
+      className="absolute inset-0 z-20 flex flex-col items-center overflow-y-auto bg-[#0d1117] px-3 py-3 sm:px-4 sm:py-4 text-[var(--text-primary)] select-none"
       style={{ containerType: "size" }}
     >
       {/* Centered Termius-style Card Container */}
-      <div className="my-auto w-full max-w-md space-y-4 animate-in fade-in zoom-in-95 duration-200">
+      <div className="mt-3 mb-auto sm:my-auto w-full max-w-md space-y-2.5 sm:space-y-4 animate-in fade-in zoom-in-95 duration-200">
         {/* Top Header: Badge, Host details, Show Logs Button */}
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex min-w-0 items-center gap-3.5">
+          <div className="flex min-w-0 items-center gap-2 sm:gap-3.5">
             {/* OS / Server Badge */}
             <div
-              className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl shadow-lg transition-transform duration-300 ${
+              className={`flex h-9 w-9 sm:h-12 sm:w-12 shrink-0 items-center justify-center rounded-2xl shadow-lg transition-transform duration-300 ${
                 osType === "debian"
                   ? "bg-[#d70a53] text-white shadow-[#d70a53]/20"
                   : osType === "ubuntu"
@@ -144,7 +144,7 @@ export function ConnectionProgress({
             >
               {osType === "debian" ? (
                 // Debian swirl glyph
-                <svg viewBox="0 0 100 100" className="h-7 w-7 fill-current">
+                <svg viewBox="0 0 100 100" className="h-5 w-5 sm:h-7 sm:w-7 fill-current">
                   <path d="M50 15c-18 0-33 13-35 31-2 15 6 29 20 35 15 6 32 1 40-12 9-14 4-33-9-42-12-8-29-5-38 6-7 9-5 22 4 29 8 5 18 3 24-4 4-5 3-12-2-16-4-3-10-2-13 2" fill="none" stroke="currentColor" strokeWidth="8" strokeLinecap="round" />
                 </svg>
               ) : (
@@ -174,13 +174,13 @@ export function ConnectionProgress({
         </div>
 
         {/* Process Tree: Horizontal Connecting Line & Stage Nodes (Termius-style) */}
-        <div className="relative py-2">
+        <div className="relative py-1 sm:py-2">
           {/* Background Track */}
-          <div className="absolute left-4 right-4 top-5 h-[3px] rounded-full bg-[#21262d]" />
+          <div className="absolute left-4 right-4 top-5 h-[3px] sm:top-5 rounded-full bg-[#21262d]" />
 
           {/* Active Progress Fill */}
           <div
-            className={`absolute left-4 top-5 h-[3px] rounded-full transition-all duration-500 ${
+            className={`absolute left-4 top-5 h-[3px] sm:top-5 rounded-full transition-all duration-500 ${
               isFailed ? "bg-[var(--danger)]" : "bg-[#38bdf8]"
             }`}
             style={{ width: `calc(${progressPercent}% - 20px)` }}
@@ -197,7 +197,7 @@ export function ConnectionProgress({
               return (
                 <div key={st.step} className="flex flex-col items-center">
                   <div
-                    className={`relative flex h-9 w-9 items-center justify-center rounded-full transition-all duration-300 shadow-md ${
+                    className={`relative flex h-8 w-8 sm:h-9 sm:w-9 items-center justify-center rounded-full transition-all duration-300 shadow-md ${
                       isCurrentFailed
                         ? "bg-[var(--danger)] text-white ring-4 ring-[var(--danger)]/25"
                         : isCompleted
@@ -224,7 +224,7 @@ export function ConnectionProgress({
                     )}
                   </div>
                   <span
-                    className={`text-[10px] font-mono mt-1.5 transition-colors ${
+                    className={`text-[10px] font-mono mt-1 sm:mt-1.5 transition-colors ${
                       isActive
                         ? "text-[#38bdf8] font-semibold"
                         : isCompleted
@@ -283,7 +283,7 @@ export function ConnectionProgress({
               </button>
             </div>
 
-            <div className="max-h-[max(4.5rem,min(12rem,25cqh))] overflow-y-auto rounded-xl border border-[var(--border)] bg-[#05070a] p-3 font-mono text-[11px] leading-relaxed shadow-inner">
+            <div className="max-h-[max(3.5rem,min(8rem,22cqh))] sm:max-h-[max(4.5rem,min(12rem,25cqh))] overflow-y-auto rounded-xl border border-[var(--border)] bg-[#05070a] p-2 sm:p-3 font-mono text-[11px] leading-relaxed shadow-inner">
               {logs.length === 0 ? (
                 <p className="text-[var(--text-muted)]">{t("terminal.progress.noLogs")}</p>
               ) : (
@@ -320,7 +320,7 @@ export function ConnectionProgress({
           <div className="flex flex-wrap items-center justify-center gap-2">
             <button
               onClick={handleRetry}
-              className="flex items-center gap-1.5 rounded-xl bg-[var(--primary)] px-4 py-2 text-xs font-semibold text-[var(--on-primary)] transition hover:bg-[var(--primary-hover)] shadow-md cursor-pointer"
+              className="flex items-center gap-1.5 rounded-xl bg-[var(--primary)] px-3 py-1.5 sm:px-4 sm:py-2 text-xs font-semibold text-[var(--on-primary)] transition hover:bg-[var(--primary-hover)] shadow-md cursor-pointer"
             >
               <RotateCw size={13} /> {t("terminal.progress.retry")}
             </button>
@@ -336,7 +336,7 @@ export function ConnectionProgress({
 
             <button
               onClick={onClose}
-              className="flex items-center gap-1.5 rounded-xl border border-[var(--border)] bg-[#21262d] px-3.5 py-2 text-xs font-medium text-[var(--text-muted)] transition hover:text-white cursor-pointer"
+              className="flex items-center gap-1.5 rounded-xl border border-[var(--border)] bg-[#21262d] px-3 py-1.5 sm:px-3.5 sm:py-2 text-xs font-medium text-[var(--text-muted)] transition hover:text-white cursor-pointer"
             >
               <X size={13} /> {t("terminal.progress.close")}
             </button>

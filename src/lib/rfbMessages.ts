@@ -2,14 +2,14 @@
 export function pixelFormat(): Uint8Array {
   return Uint8Array.of(0,0,0,0,32,24,0,1,0,255,0,255,0,255,16,8,0,0,0,0);
 }
-export function encodings(): Uint8Array {
-  // Raw encoding, DesktopSize pseudo-encoding.
-  const b = new Uint8Array(12);
+export function encodings(copyRect = false): Uint8Array {
+  // Prefer CopyRect for window moves and scrolling when supported.
+  const b = new Uint8Array(copyRect ? 16 : 12);
   const v = new DataView(b.buffer);
   b[0] = 2;
-  v.setUint16(2, 2);
-  v.setInt32(4, 0);
-  v.setInt32(8, -223);
+  v.setUint16(2, copyRect ? 3 : 2);
+  if (copyRect) { v.setInt32(4, 1); v.setInt32(8, 0); v.setInt32(12, -223); }
+  else { v.setInt32(4, 0); v.setInt32(8, -223); }
   return b;
 }
 export function framebufferRequest(width: number, height: number, incremental: boolean): Uint8Array {

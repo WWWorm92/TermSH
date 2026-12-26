@@ -19,7 +19,10 @@ pub struct Database {
 
 impl Database {
     pub fn new() -> Result<Self> {
-        let db_path = get_database_path();
+        Self::open_path(get_database_path())
+    }
+
+    pub fn open_path(db_path: PathBuf) -> Result<Self> {
         if let Some(parent) = db_path.parent() {
             let _ = fs::create_dir_all(parent);
         }

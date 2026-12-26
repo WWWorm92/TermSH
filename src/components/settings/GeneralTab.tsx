@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import { HostCsvTransfer } from "./HostCsvTransfer";
 import { Globe, Cpu, Shield, Layers, ArrowUpCircle, CheckCircle2, RotateCw, ExternalLink } from "lucide-react";
 import { useTranslation } from "react-i18next";
@@ -12,15 +13,27 @@ import { openExternalUrl } from "../../lib/openUrl";
 export function GeneralTab() {
   const { t, i18n } = useTranslation();
   const ru = i18n.language.startsWith('ru');
+  const isAndroid = /Android/i.test(navigator.userAgent);
   const [installing, setInstalling] = useState(false);
+  const [progress, setProgress] = useState<{received:number;total:number} | null>(null);
+  const [installNotice, setInstallNotice] = useState<string | null>(null);
   const [installError, setInstallError] = useState<string | null>(null);
   const installUpdate = async () => {
     if (!window.confirm(ru ? 'Активные SSH-сессии будут закрыты. Обновить приложение?' : 'Active SSH sessions will close. Install update?')) return;
-    setInstalling(true); setInstallError(null);
-    try { await invoke('install_signed_update'); } catch (e) { setInstallError(String(e)); } finally { setInstalling(false); }
+    setInstalling(true); setInstallError(null); setInstallNotice(null); setProgress(null);
+    let unlisten: (() => void) | undefined;
+    try {
+      if (isAndroid) {
+        if (!latestVersion) throw new Error("No update version");
+        unlisten = await listen<{received:number;total:number}>("android-update-progress", event => setProgress(event.payload));
+        const status = await invoke<string>("android_install_update", { version: latestVersion });
+        if (status === "permission_required") setInstallNotice(ru ? "Разреши TermSH устанавливать приложения в настройках Android, вернись и нажми обновление ещё раз." : "Allow TermSH to install apps in Android settings, return, then tap update again.");
+        else if (status === "installer_opened") setInstallNotice(ru ? "Подтверди установку в системном окне." : "Confirm installation in the Android installer.");
+      } else await invoke("install_signed_update");
+    } catch (e) { setInstallError(String(e)); } finally { unlisten?.(); setInstalling(false); }
   };
   const { language, setLanguage } = useSettingsStore();
-  const { currentVersion, latestVersion, hasUpdate, releaseUrl, isChecking, checkForUpdates } =
+  const { currentVersion, latestVersion, hasUpdate, releaseUrl, isChecking, checkForUpdates, error } =
     useUpdateStore();
 
   return (
@@ -80,7 +93,7 @@ export function GeneralTab() {
                 <h4 className="text-sm font-semibold text-[var(--text-primary)]">
                   {hasUpdate
                     ? t("settings.general.updateAvailable", { version: latestVersion })
-                    : t("settings.general.upToDate")}
+                    : isAndroid && error ? (ru ? "Обновления недоступны" : "Updates unavailable") : t("settings.general.upToDate")}
                 </h4>
                 {hasUpdate && (
                   <span className="rounded bg-[var(--primary)]/15 px-2 py-0.5 text-[10px] font-mono font-semibold text-[var(--primary)] border border-[var(--primary)]/30 animate-pulse">
@@ -96,7 +109,7 @@ export function GeneralTab() {
             </div>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
             {hasUpdate && releaseUrl && (
               <button
                 onClick={installUpdate}
@@ -104,12 +117,12 @@ export function GeneralTab() {
                 className="flex items-center gap-1.5 rounded-lg bg-[var(--primary)] px-3.5 py-2 text-xs font-semibold text-[var(--on-primary)] hover:bg-[var(--primary)]/90 transition-colors cursor-pointer"
               >
                 <ArrowUpCircle size={13} />
-                {installing ? (ru ? "Установка…" : "Installing…") : (ru ? "Обновить сейчас" : "Update now")}
+                {installing ? (ru ? "Обновление…" : "Updating…") : (ru ? "Обновить сейчас" : "Update now")}
               </button>
             )}
             <button
               onClick={() => checkForUpdates(true)}
-              disabled={isChecking}
+              disabled={isChecking || installing}
               className="flex items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--surface-high)] px-3.5 py-2 text-xs font-semibold text-[var(--text-primary)] hover:bg-[var(--surface-highest)] disabled:opacity-50 transition-colors cursor-pointer"
             >
               <RotateCw size={13} className={isChecking ? "animate-spin text-[var(--primary)]" : ""} />
@@ -117,6 +130,10 @@ export function GeneralTab() {
             </button>
           </div>
         </div>
+        {isAndroid && installing && progress && <div role="status" className="space-y-1"><progress className="w-full h-2" value={progress.total > 0 ? progress.received : undefined} max={progress.total || 1}/><p className="text-xs text-[var(--text-muted)]">{(progress.received / (1024*1024)).toFixed(1)} MB{progress.total > 0 ? ` / ${(progress.total / (1024*1024)).toFixed(1)} MB` : ""}</p></div>}
+        {installNotice && <p role="status" className="text-xs text-[var(--text-muted)]">{installNotice}</p>}
+        {isAndroid && error && <p role="status" className="text-xs text-[var(--text-muted)]">{ru ? (latestVersion ? "Не удалось проверить обновления." : "Подписанные Android-релизы пока недоступны.") : error}</p>}
+        {isAndroid && hasUpdate && <p className="text-xs text-[var(--text-muted)]">{ru ? "Android попросит подтвердить установку. Сессии закроются при обновлении." : "Android will ask you to confirm installation. Sessions will close when updating."}</p>}
         {installError && <p className="text-xs text-[var(--text-muted)]">{installError} <button className="underline" onClick={() => openExternalUrl(releaseUrl)}>{ru ? 'Скачать вручную' : 'Download manually'}</button></p>}
       </div>
 

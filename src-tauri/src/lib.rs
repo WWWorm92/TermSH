@@ -1,7 +1,12 @@
 pub mod ai;
+mod android_bridge;
 pub mod biometric;
 pub mod commands;
 pub mod db;
+#[cfg(not(mobile))]
+pub mod pty;
+#[cfg(mobile)]
+#[path = "pty/mobile.rs"]
 pub mod pty;
 pub mod sftp;
 pub mod ssh;
@@ -18,6 +23,7 @@ use std::sync::Arc;
 use tauri::Manager;
 use tunnel::TunnelManager;
 use vault::VaultManager;
+#[cfg(not(mobile))]
 use tauri_plugin_updater::UpdaterExt;
 
 
@@ -72,6 +78,7 @@ async fn identify_remote_desktop(address: String, port: u16, protocol: String) -
 }
 
 // VNC transport: raw TCP through Tauri IPC, usable from desktop and mobile WebViews.
+#[cfg(not(target_os = "android"))]
 #[derive(Debug, serde::Deserialize, serde::Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub(crate) enum RdpInput {
@@ -86,9 +93,16 @@ pub(crate) enum RdpInput {
 
 type RdpFrameSlot = Arc<tokio::sync::Mutex<Option<(u32, Vec<u8>)>>>;
 
+#[cfg(target_os = "android")]
+pub(crate) use termsh_rdp_engine::InputEvent as RdpInput;
+
 struct RdpProcess {
+    #[cfg(not(target_os = "android"))]
     cancel: tokio::sync::oneshot::Sender<()>,
+    #[cfg(not(target_os = "android"))]
     input: tokio::sync::mpsc::Sender<Vec<RdpInput>>,
+    #[cfg(target_os = "android")]
+    input: std::sync::mpsc::SyncSender<Vec<RdpInput>>,
     frame: RdpFrameSlot,
 }
 
@@ -138,12 +152,12 @@ mod rdp_frame_tests {
     }
 }
 
+#[cfg(not(target_os = "android"))]
 #[tauri::command]
 async fn rdp_open(app: tauri::AppHandle, state: tauri::State<'_, RdpProcesses>, id: String, address: String, port: u16, username: String, password: String, fingerprint: Option<String>) -> Result<(), String> {
     use tauri::Emitter;
     use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt};
     use std::process::Stdio;
-    if cfg!(target_os = "android") { return Err("RDP engine is not packaged for Android yet".into()); }
     if uuid::Uuid::parse_str(&id).is_err() || port == 0 { return Err("Invalid session".into()); }
     let exe = std::env::current_exe().map_err(|e| e.to_string())?.with_file_name(if cfg!(windows) { "termsh-rdp-engine.exe" } else { "termsh-rdp-engine" });
     let mut sessions = state.0.lock().await;
@@ -207,9 +221,61 @@ async fn rdp_open(app: tauri::AppHandle, state: tauri::State<'_, RdpProcesses>, 
     Ok(())
 }
 
+#[cfg(target_os = "android")]
+#[tauri::command]
+async fn rdp_open(app: tauri::AppHandle, state: tauri::State<'_, RdpProcesses>, id: String, address: String, port: u16, username: String, password: String, fingerprint: Option<String>) -> Result<(), String> {
+    use tauri::Emitter;
+    use termsh_rdp_engine::{Frame, Output, Request};
+    if uuid::Uuid::parse_str(&id).is_err() || port == 0 { return Err("Invalid session".into()); }
+    let mut sessions = state.0.lock().await;
+    if sessions.len() >= 8 || sessions.contains_key(&id) { return Err("Session limit or duplicate".into()); }
+    let (input, rx) = std::sync::mpsc::sync_channel(32);
+    let frame: RdpFrameSlot = Arc::new(tokio::sync::Mutex::new(None));
+    struct Sink { app: tauri::AppHandle, id: String, slot: RdpFrameSlot, sequence: std::sync::atomic::AtomicU32 }
+    impl std::fmt::Debug for Sink {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { f.write_str("Android RDP sink") }
+    }
+    impl Output for Sink {
+        fn control(&self, mut event: serde_json::Value) {
+            event["id"] = serde_json::Value::String(self.id.clone());
+            let _ = self.app.emit("rdp-event", event);
+        }
+        fn frame(&self, frame: Frame) -> bool {
+            let Ok(mut slot) = self.slot.try_lock() else { return false; };
+            let Ok(mut packet) = rdp_frame_packet(frame.width.into(), frame.height.into(), frame.pixels.len() as u64) else { return false; };
+            let sequence = self.sequence.fetch_add(1, std::sync::atomic::Ordering::Relaxed).wrapping_add(1);
+            packet[8..12].copy_from_slice(&sequence.to_le_bytes());
+            packet[12..].copy_from_slice(&frame.pixels);
+            *slot = Some((sequence, packet));
+            true
+        }
+    }
+    let sink = Arc::new(Sink { app: app.clone(), id: id.clone(), slot: frame.clone(), sequence: 0.into() });
+    sessions.insert(id.clone(), RdpProcess { input, frame: frame.clone() });
+    drop(sessions);
+    let worker_id = id.clone();
+    let result = std::thread::Builder::new().name("termsh-rdp".into()).spawn(move || {
+        let request = Request { host: address, port, username, password, domain: None, fingerprint, width: Some(960), height: Some(540), fps: Some(20) };
+        let result = termsh_rdp_engine::connect(request, rx, sink.clone());
+        if let Err(error) = result { sink.control(serde_json::json!({"event":"error","message":format!("{error:#}")})); }
+        let state = app.state::<RdpProcesses>();
+        let mut sessions = state.0.blocking_lock();
+        if sessions.get(&worker_id).is_some_and(|p| Arc::ptr_eq(&p.frame, &frame)) { sessions.remove(&worker_id); }
+        drop(sessions);
+        sink.control(serde_json::json!({"event":"closed"}));
+    });
+    if let Err(e) = result { state.0.lock().await.remove(&id); return Err(e.to_string()); }
+    Ok(())
+}
+
 #[tauri::command]
 async fn rdp_close(state: tauri::State<'_, RdpProcesses>, id: String) -> Result<(), String> {
-    if let Some(process) = state.0.lock().await.remove(&id) { let _ = process.cancel.send(()); }
+    if let Some(process) = state.0.lock().await.remove(&id) {
+        #[cfg(not(target_os = "android"))]
+        let _ = process.cancel.send(());
+        #[cfg(target_os = "android")]
+        drop(process);
+    }
     Ok(())
 }
 
@@ -307,6 +373,7 @@ fn vnc_auth_response(password: String, challenge: Vec<u8>) -> Result<Vec<u8>, St
     Ok(response)
 }
 
+#[cfg(not(mobile))]
 #[tauri::command]
 async fn install_signed_update(app: tauri::AppHandle) -> Result<(), String> {
     #[cfg(target_os = "linux")]
@@ -322,33 +389,63 @@ async fn install_signed_update(app: tauri::AppHandle) -> Result<(), String> {
 }
 
 
+#[cfg(mobile)]
+#[tauri::command]
+async fn install_signed_update() -> Result<(), String> {
+    Err("Install the Android update from the APK distribution channel.".into())
+}
+
+fn make_state(db: Database) -> AppState {
+    AppState {
+        db: Arc::new(db),
+        vault: Arc::new(VaultManager::new()),
+        ssh: Arc::new(SessionManager::new()),
+        sftp: Arc::new(SftpManager::new()),
+        tunnel: Arc::new(TunnelManager::new()),
+        pty: Arc::new(PtyManager::new()),
+        ai: Arc::new(ai::AiClient::new()),
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    let db = Arc::new(Database::new().expect("Failed to initialize SQLite database"));
-    let vault = Arc::new(VaultManager::new());
-    let ssh = Arc::new(SessionManager::new());
-    let sftp = Arc::new(SftpManager::new());
-    let tunnel = Arc::new(TunnelManager::new());
-    let pty = Arc::new(PtyManager::new());
-    let ai = Arc::new(ai::AiClient::new());
-
-    let state = AppState { db, vault, ssh, sftp, tunnel, pty, ai };
-
     let context = tauri::generate_context!();
-    let updater_configured = context.config().plugins.0.get("updater").map(|v| !v.is_null()).unwrap_or(false);
     let builder = tauri::Builder::default();
-    let builder = if updater_configured {
-        builder.plugin(tauri_plugin_updater::Builder::new().build())
-    } else { builder };
+    #[cfg(not(mobile))]
+    let builder = {
+        let updater_configured = context.config().plugins.0.get("updater").map(|v| !v.is_null()).unwrap_or(false);
+        let builder = if updater_configured {
+            builder.plugin(tauri_plugin_updater::Builder::new().build())
+        } else { builder };
+        builder.manage(make_state(Database::new().expect("Failed to initialize SQLite database")))
+    };
+    #[cfg(mobile)]
+    let builder = builder.setup(|app| {
+        let path = app.path().app_data_dir()?.join("termimus.db");
+        #[cfg(target_os = "android")]
+        {
+            // Never replace the Android Keystore with plaintext or a transient mock store.
+            let store = android_native_keyring_store::Store::new()?;
+            keyring_core::set_default_store(store);
+        }
+        app.manage(make_state(Database::open_path(path)?));
+        Ok(())
+    });
+    #[cfg(target_os = "android")]
+    let builder = builder.plugin(android_bridge::init());
     builder
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_clipboard_manager::init())
-        .manage(state)
         .manage(VncTransport::default())
         .manage(RdpProcesses::default())
         .invoke_handler(tauri::generate_handler![
             install_signed_update,
+            android_bridge::android_install_update,
+            android_bridge::android_storage_status,
+            android_bridge::android_request_storage_access,
+            android_bridge::android_import_sftp_file,
+            android_bridge::android_export_sftp_file,
             probe_remote_ports,
             identify_remote_desktop,
             rdp_open,

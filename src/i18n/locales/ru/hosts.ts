@@ -1,5 +1,10 @@
 export const hostsRu = {
   remote: {
+    keyboard: "Клавиатура",
+    rightClick: "Правая кнопка",
+    leftClick: "Левая кнопка",
+    scrollUp: "Прокрутка вверх",
+    scrollDown: "Прокрутка вниз",
     connect: "Подключить",
     close: "Закрыть",
     connected: "Подключено",

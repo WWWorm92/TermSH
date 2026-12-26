@@ -1,3 +1,4 @@
+import { RemoteTouchControls, touchRemote } from "./RemoteTouchControls";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { canvasPoint } from "../../lib/rdpInput";
@@ -21,6 +22,8 @@ export function VncView({ address, port, hostId, active = true, fullscreen, onTo
   const saved = useHostStore(s => s.hosts.find(h => h.id === hostId && h.address === address)?.remote_desktop?.vnc);
   const profile = saved?.port === port ? saved : undefined;
   const canvas = useRef<HTMLCanvasElement>(null);
+  const [right,setRight]=useState(false);
+  const touchMask=useRef(1);
   const clientRef = useRef<RfbClient | null>(null);
   const transport = useRef<Awaited<ReturnType<typeof openVncTransport>> | null>(null);
   const [password, setPassword] = useState("");
@@ -98,6 +101,7 @@ export function VncView({ address, port, hostId, active = true, fullscreen, onTo
       send: bytes => { if (disposed) return; if (socket) void socket.write(bytes).catch(e => fail(String(e))); else pending.push(bytes); },
       resize: (w,h) => { if (!disposed && canvas.current) { canvas.current.width=w; canvas.current.height=h; } },
       rectangle: (x,y,w,h,pixels) => { if (!disposed) canvas.current?.getContext("2d")?.putImageData(new ImageData(pixels,w,h),x,y); },
+      copyRect: (x,y,w,h,sx,sy) => {const c=canvas.current;if(!disposed&&c)c.getContext("2d")?.drawImage(c,sx,sy,w,h,x,y,w,h);},
       authenticate: async challenge => Uint8Array.from(await api.vncAuthResponse(secret.current,Array.from(challenge))),
       error: fail,
       ready: () => { if (!disposed) { secret.current=""; setStatus("Connected"); setConnected(true); if(activeRef.current)canvas.current?.focus(); } },
@@ -126,12 +130,13 @@ export function VncView({ address, port, hostId, active = true, fullscreen, onTo
       <button className={toolbarButton} onClick={onToggleFullscreen}>{t(fullscreen ? "hosts.remote.exitFullscreen" : "hosts.remote.fullscreen")}</button>
       <button className={toolbarButton} onClick={onClose}>{t("hosts.remote.close")}</button>
     </div>
+    {connected && touchRemote() && <RemoteTouchControls right={right} setRight={setRight} text={value=>{for(const char of value){const k=keysym(char);if(k){send(keyEvent(k,true));send(keyEvent(k,false));}}}} specialKey={key=>{const k=keysym(key);if(k){send(keyEvent(k,true));send(keyEvent(k,false));}}} scroll={up=>{flushMove();const {x,y,mask}=lastPointer.current;send(pointerEvent(x,y,mask|(up?8:16)));send(pointerEvent(x,y,mask));}}/>}
     <div className="flex min-h-0 flex-1 items-center justify-center overflow-hidden bg-black" style={{visibility:connected?"visible":"hidden"}}>
       <canvas ref={canvas} tabIndex={0} className="h-full w-full object-contain outline-none" style={{touchAction:"none"}}
         onContextMenu={e=>e.preventDefault()}
-        onPointerDown={e=>{e.currentTarget.focus();e.currentTarget.setPointerCapture(e.pointerId); const p=canvasPoint(e.currentTarget,e.clientX,e.clientY);if(p.inside)pointer(p.x,p.y,e.pointerType==="touch"?1:(e.buttons&1)|((e.buttons&4)>>1)|((e.buttons&2)<<1));}}
-        onPointerMove={e=>{const p=canvasPoint(e.currentTarget,e.clientX,e.clientY);if(p.inside||e.buttons)pointer(p.x,p.y,e.pointerType==="touch"?(e.buttons?1:0):(e.buttons&1)|((e.buttons&4)>>1)|((e.buttons&2)<<1),true);}}
-        onPointerUp={e=>{const p=canvasPoint(e.currentTarget,e.clientX,e.clientY);pointer(p.x,p.y,(e.buttons&1)|((e.buttons&4)>>1)|((e.buttons&2)<<1));}}
+        onPointerDown={e=>{if(!e.isPrimary)return;const p=canvasPoint(e.currentTarget,e.clientX,e.clientY);if(!p.inside)return;e.preventDefault();e.currentTarget.focus();e.currentTarget.setPointerCapture(e.pointerId);touchMask.current=right?4:1;pointer(p.x,p.y,e.pointerType==="touch"?touchMask.current:(e.buttons&1)|((e.buttons&4)>>1)|((e.buttons&2)<<1));}}
+        onPointerMove={e=>{const p=canvasPoint(e.currentTarget,e.clientX,e.clientY);if(e.isPrimary&&(p.inside||e.buttons))pointer(p.x,p.y,e.pointerType==="touch"?(e.buttons?touchMask.current:0):(e.buttons&1)|((e.buttons&4)>>1)|((e.buttons&2)<<1),true);}}
+        onPointerUp={e=>{const p=canvasPoint(e.currentTarget,e.clientX,e.clientY);if(e.isPrimary)pointer(p.x,p.y,e.pointerType==="touch"?0:(e.buttons&1)|((e.buttons&4)>>1)|((e.buttons&2)<<1));}}
         onPointerCancel={release}
         onWheel={e=>{const {x,y,inside}=canvasPoint(e.currentTarget,e.clientX,e.clientY);if(!inside)return;flushMove();const mask=lastPointer.current.mask; if(e.deltaY){send(pointerEvent(x,y,mask|(e.deltaY<0?8:16)));send(pointerEvent(x,y,mask));}if(e.deltaX){send(pointerEvent(x,y,mask|(e.deltaX<0?32:64)));send(pointerEvent(x,y,mask));}}}
         onKeyDown={e=>{const k=keysym(e.key);if(k){e.preventDefault();e.stopPropagation();flushMove();pressed.current.set(e.code,k);send(keyEvent(k,true));}}}
