@@ -1,5 +1,13 @@
 import { invoke } from "@tauri-apps/api/core";
 
+export type RdpInputEvent =
+  | { kind: "move"; x: number; y: number }
+  | { kind: "button"; x: number; y: number; button: number; down: boolean }
+  | { kind: "wheel"; x: number; y: number; units: number; vertical: boolean }
+  | { kind: "key"; scan: number; down: boolean }
+  | { kind: "unicode"; codepoint: number; down: boolean }
+  | { kind: "release_all" };
+
 export interface RemoteDesktopProfile {
   port: number;
   username: string;
@@ -338,6 +346,10 @@ export const api = {
   saveHost: (input: HostInput, hostId?: string) =>
     invoke<Host>("host_save", { input, hostId: hostId ?? null }),
   deleteHost: (id: string) => invoke<void>("host_delete", { id }),
+  openRdp: (id: string, address: string, port: number, username: string, password: string, fingerprint: string | null) =>
+    invoke<void>("rdp_open", { id, address, port, username, password, fingerprint }),
+  closeRdp: (id: string) => invoke<void>("rdp_close", { id }),
+  sendRdpInput: (id: string, events: RdpInputEvent[]) => invoke<void>("rdp_input", { id, events }),
   getRemotePassword: (hostId: string, protocol: "rdp" | "vnc", address: string, port: number, username = "") =>
     invoke<string | null>("host_remote_password", { hostId, protocol, address, port, username }),
   getHostPassword: (hostId: string) =>

@@ -1,5 +1,8 @@
 export const hostsEn = {
   remote: {
+    fullscreen: "Fullscreen",
+    exitFullscreen: "Exit fullscreen",
+    savedPasswordMissing: "Saved password unavailable. Enter it again.",
     saveProfile: "Save connection settings",
     passwordSaved: "Password saved — leave empty to keep it",
     clearPassword: "Remove saved password",

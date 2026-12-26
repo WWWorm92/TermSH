@@ -545,6 +545,11 @@ fn save_remote_profile(
 }
 
 #[tauri::command]
+pub(crate) async fn rdp_input(state: State<'_, crate::RdpProcesses>, id: String, events: Vec<crate::RdpInput>) -> Result<(), String> {
+    state.send(&id, events).await
+}
+
+#[tauri::command]
 pub fn host_remote_password(state: State<AppState>, host_id: String, protocol: String, address: String, port: u16, username: String) -> Result<Option<String>, String> {
     if !state.vault.is_unlocked() { return Err("Vault must be unlocked to use saved passwords".into()); }
     let host = state.db.get_host(&host_id).map_err(|e| e.to_string())?.ok_or("Host not found")?;

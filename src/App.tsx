@@ -68,6 +68,7 @@ function PageView({
 function App() {
   const [vncTabs, setVncTabs] = useState<{id:string; address:string; port:number; hostId?: string; protocol?: "rdp" | "vnc"}[]>([]);
   const [activeVnc, setActiveVnc] = useState<string | null>(null);
+  const [fullscreenRemote, setFullscreenRemote] = useState<string | null>(null);
   const [activeNav, setActiveNav] = useState<ActiveTab>("hosts");
   const [visitedTabs, setVisitedTabs] = useState<Set<ActiveTab>>(() => new Set(["hosts"]));
 
@@ -155,28 +156,54 @@ function App() {
   }, []);
 
   const showTerminal = activeNav === "terminal";
+  const remoteFullscreen = Boolean(fullscreenRemote && fullscreenRemote === activeVnc && isUnlocked && !isAppLocked);
+  const windowTransition = useRef(Promise.resolve());
+  const previousFullscreen = useRef(false);
+  useEffect(() => {
+    if (fullscreenRemote && !remoteFullscreen) setFullscreenRemote(null);
+  }, [fullscreenRemote, remoteFullscreen]);
+  useEffect(() => {
+    if (!remoteFullscreen) return;
+    const win = getCurrentWindow();
+    windowTransition.current = windowTransition.current.then(async () => {
+      previousFullscreen.current = await win.isFullscreen();
+      await win.setFullscreen(true);
+    }).catch(console.warn);
+    return () => {
+      windowTransition.current = windowTransition.current.then(() => win.setFullscreen(previousFullscreen.current)).catch(console.warn);
+    };
+  },[remoteFullscreen]);
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if (!activeVnc || !isUnlocked || isAppLocked || !e.ctrlKey || !e.altKey || e.code !== "Enter") return;
+      e.preventDefault(); e.stopImmediatePropagation();
+      if (!e.repeat) setFullscreenRemote(id => id === activeVnc ? null : activeVnc);
+    };
+    window.addEventListener("keydown",key,true);
+    return () => window.removeEventListener("keydown",key,true);
+  },[activeVnc,isUnlocked,isAppLocked]);
 
   return (
     <div className="flex h-screen w-screen flex-col overflow-hidden bg-[var(--canvas)] text-[var(--text-primary)]">
       {/* Invisible edge/corner handles restoring OS resize cursors on this frameless window */}
-      <ResizeHandles />
+      {!remoteFullscreen && <ResizeHandles />}
 
       {/* Top Unified Frameless Window Bar (Termius-style: Menu + Tabs + Window Controls) */}
-      <Header
+      {!remoteFullscreen && <Header
         activeNav={activeNav}
         onGoHome={openHosts}
         onSelectTab={openTerminal}
         isTerminalActive={showTerminal}
-      />
+      />}
 
-      {vncTabs.length > 0 && <div className="flex shrink-0 gap-2 overflow-x-auto p-1">
+      {!remoteFullscreen && vncTabs.length > 0 && <div className="flex shrink-0 gap-2 overflow-x-auto p-1">
         <button onClick={() => setActiveVnc(null)}>Workspace</button>
         {vncTabs.map(t => <button key={t.id} onClick={() => setActiveVnc(t.id)} aria-pressed={activeVnc===t.id} className={activeVnc===t.id?"font-bold":""}>{t.protocol === "rdp" ? "RDP" : "VNC"} · {t.address}:{t.port}</button>)}
       </div>}
       {/* Main Workspace Body */}
       <div className="flex flex-1 overflow-hidden">
         {/* Left Obsidian Sidebar — hidden when terminal is active so terminal gets fullscreen width */}
-        {!showTerminal && (
+        {!remoteFullscreen && !showTerminal && (
           <Sidebar
             activeNav={activeNav}
             onNavChange={handleNavChange}
@@ -185,7 +212,7 @@ function App() {
 
         {/* Viewport Content Area */}
         <main className="relative flex flex-1 overflow-hidden bg-[var(--canvas)]">
-          {isUnlocked && !isAppLocked && vncTabs.map(t => <div key={t.id} className="absolute inset-0 z-20 bg-[var(--canvas)]" style={{visibility:activeVnc===t.id?"visible":"hidden",pointerEvents:activeVnc===t.id?"auto":"none"}}><ErrorBoundary scope="vnc"><RemoteView protocol={t.protocol} address={t.address} port={t.port} hostId={t.hostId} onClose={() => {setVncTabs(ts=>ts.filter(x=>x.id!==t.id));setActiveVnc(a=>a===t.id?null:a);}} /></ErrorBoundary></div>)}
+          {isUnlocked && !isAppLocked && vncTabs.map(t => <div key={t.id} className="absolute inset-0 z-20 bg-[var(--canvas)]" style={{visibility:activeVnc===t.id?"visible":"hidden",pointerEvents:activeVnc===t.id?"auto":"none"}}><ErrorBoundary scope="vnc"><RemoteView protocol={t.protocol} address={t.address} port={t.port} hostId={t.hostId} active={activeVnc===t.id} fullscreen={remoteFullscreen && fullscreenRemote===t.id} onToggleFullscreen={() => setFullscreenRemote(id=>id===t.id?null:t.id)} onClose={() => {setVncTabs(ts=>ts.filter(x=>x.id!==t.id));setActiveVnc(a=>a===t.id?null:a);}} /></ErrorBoundary></div>)}
           {/* Terminal sessions stay mounted and retain their layout geometry (never collapse to 0x0),
               preventing bogus SIGWINCH resize events (which breaks htop/curses TUIs). */}
           <ErrorBoundary scope="terminal">
@@ -274,4 +301,4 @@ function App() {
 
 export default App;
 
-function RemoteView({protocol, ...props}: {protocol?: "rdp" | "vnc"; address:string; port:number; hostId?:string; onClose:()=>void}) { return protocol === "rdp" ? <RdpView {...props}/> : <VncView {...props}/>; }
+function RemoteView({protocol, ...props}: {protocol?: "rdp" | "vnc"; address:string; port:number; hostId?:string; active?:boolean; fullscreen?:boolean; onToggleFullscreen?:()=>void; onClose:()=>void}) { return protocol === "rdp" ? <RdpView {...props}/> : <VncView {...props}/>; }
