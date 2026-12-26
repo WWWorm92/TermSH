@@ -58,6 +58,8 @@ pub struct Host {
     /// before connecting to this host.
     #[serde(default)]
     pub jump_host_id: Option<String>,
+    #[serde(default)]
+    pub remote_desktop: Option<RemoteDesktopSettings>,
     pub created_at: String,
     pub updated_at: String,
 }
@@ -81,6 +83,35 @@ pub struct HostInput {
     pub os_icon: Option<String>,
     #[serde(default)]
     pub jump_host_id: Option<String>,
+    #[serde(default)]
+    pub remote_desktop: Option<RemoteDesktopInput>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct RemoteDesktopSettings {
+    pub rdp: Option<RemoteDesktopProfile>,
+    pub vnc: Option<RemoteDesktopProfile>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RemoteDesktopProfile {
+    pub port: u16,
+    pub username: String,
+    pub credential_id: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct RemoteDesktopInput {
+    pub rdp: Option<RemoteDesktopProfileInput>,
+    pub vnc: Option<RemoteDesktopProfileInput>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct RemoteDesktopProfileInput {
+    pub port: u16,
+    pub username: String,
+    // None retains the existing password for an unchanged endpoint; empty removes it.
+    pub password: Option<String>,
 }
 
 /// A Keychain entry: a named, reusable credential (SSH private key or
