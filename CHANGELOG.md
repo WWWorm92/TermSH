@@ -11,6 +11,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Saved remote desktop profiles** — configure separate RDP and VNC ports and credentials in collapsible host editor sections. Passwords are stored in the encrypted vault and reused when connecting to the configured endpoint.
+
 - **Russian interface** — choose Русский in Settings → General to use Termimus
   in Russian. The Quick Connect dialog, update notice and lock screen are now
   translated in every language too. (#97)
