@@ -19,8 +19,6 @@ export interface HostListRowProps {
   latencyMs?: number | null;
   isMenuOpen: boolean;
   onConnect: (host: Host) => void;
-  onRdp: (host: Host) => void;
-  onVnc: (host: Host) => void;
   onToggleMenu: (hostId: string) => void;
   onSftp: (e: React.MouseEvent, host: Host) => void;
   onTunnels: () => void;
@@ -37,8 +35,6 @@ export const HostListRow = memo(function HostListRow({
   latencyMs,
   isMenuOpen,
   onConnect,
-  onRdp,
-  onVnc,
   onToggleMenu,
   onSftp,
   onTunnels,
@@ -141,8 +137,6 @@ export const HostListRow = memo(function HostListRow({
 
       {/* 6. Column: Quick Action buttons + 3-dots menu */}
       <div className="flex items-center gap-1 shrink-0 ml-auto" onClick={(e) => e.stopPropagation()}>
-        {host.remote_desktop?.rdp && <button className="rounded px-1.5 py-1 text-[10px] text-[var(--primary)] hover:bg-[var(--surface-high)]" title={t("hosts.remote.connectRdp")} onClick={()=>onRdp(host)}>RDP</button>}
-        {host.remote_desktop?.vnc && <button className="rounded px-1.5 py-1 text-[10px] text-[var(--primary)] hover:bg-[var(--surface-high)]" title={t("hosts.remote.connectVnc")} onClick={()=>onVnc(host)}>VNC</button>}
         {/* Quick action: SFTP */}
         <button
           onClick={(e) => onSftp(e, host)}
