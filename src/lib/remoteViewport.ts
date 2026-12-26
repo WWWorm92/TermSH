@@ -2,7 +2,7 @@ export type Point = {x:number;y:number};
 export type Viewport = {zoom:number;x:number;y:number};
 export type ViewSize = {width:number;height:number;desktopWidth:number;desktopHeight:number};
 export const defaultViewport:Viewport={zoom:1,x:0,y:0};
-const bound=(n:number,limit:number)=>Math.max(-limit,Math.min(limit,n));
+const bound=(n:number,limit:number)=>limit>0?Math.max(-limit,Math.min(limit,n)):0;
 
 export function clampViewport(view:Viewport,size:ViewSize):Viewport {
   const zoom=Math.max(1,Math.min(5,view.zoom));
