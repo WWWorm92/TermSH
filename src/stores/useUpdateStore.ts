@@ -31,7 +31,7 @@ export function isNewerVersion(latest: string, current: string): boolean {
 }
 
 export const useUpdateStore = create<UpdateState>((set, get) => ({
-  currentVersion: "0.10.16",
+  currentVersion: "0.10.17",
   latestVersion: null,
   hasUpdate: false,
   releaseUrl: "https://github.com/WWWorm92/TermSH/releases",

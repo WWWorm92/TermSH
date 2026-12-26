@@ -545,6 +545,11 @@ fn save_remote_profile(
 }
 
 #[tauri::command]
+pub(crate) async fn rdp_frame(state: tauri::State<'_, crate::RdpProcesses>, id: String, after: u32) -> Result<tauri::ipc::Response, String> {
+    Ok(tauri::ipc::Response::new(state.take_frame(&id, after).await?))
+}
+
+#[tauri::command]
 pub(crate) async fn rdp_input(state: State<'_, crate::RdpProcesses>, id: String, events: Vec<crate::RdpInput>) -> Result<(), String> {
     state.send(&id, events).await
 }
