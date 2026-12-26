@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.10.22] - 2026-12-26
+
+- Android RDP and VNC: pinch-to-zoom up to 5×, two-finger panning, zoom controls and accurate remote pointer coordinates.
+- Direct-touch mouse interaction: tap for left click, long press for right click, finger movement for cursor motion, explicit drag mode and local cursor feedback.
+- Fullscreen remote desktops switch to sensor landscape on Android and restore the previous orientation on exit; preserve the WebView through rotation.
+
 ## [0.10.21] - 2026-12-26
 
 - Android ARM64 signed release channel restored from the main branch; RDP runs natively in-process with bounded frame rate and resolution, VNC uses the existing binary transport.

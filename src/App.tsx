@@ -1,4 +1,5 @@
 import { useEffect, useState, useCallback, useRef, lazy, Suspense } from "react";
+import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { LogicalSize } from "@tauri-apps/api/dpi";
 import { Server, Terminal, FolderOpen, KeyRound, Settings, Layers, Braces, Waypoints, Menu, X } from "lucide-react";
@@ -258,7 +259,11 @@ function App() {
     if (fullscreenRemote && !remoteFullscreen) setFullscreenRemote(null);
   }, [fullscreenRemote, remoteFullscreen]);
   useEffect(() => {
-    if (!remoteFullscreen || isAndroid) return;
+    if (!remoteFullscreen) return;
+    if (isAndroid) {
+      windowTransition.current=windowTransition.current.then(()=>invoke<void>("android_remote_fullscreen",{enabled:true})).catch(console.warn);
+      return ()=>{windowTransition.current=windowTransition.current.then(()=>invoke<void>("android_remote_fullscreen",{enabled:false})).catch(console.warn);};
+    }
     const win = getCurrentWindow();
     windowTransition.current = windowTransition.current.then(async () => {
       previousFullscreen.current = await win.isFullscreen();

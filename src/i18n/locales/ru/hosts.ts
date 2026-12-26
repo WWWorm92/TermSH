@@ -1,5 +1,9 @@
 export const hostsRu = {
   remote: {
+    dragMode: "Перетаскивание",
+    zoomIn: "Приблизить",
+    zoomOut: "Отдалить",
+    resetZoom: "Сбросить масштаб",
     keyboard: "Клавиатура",
     rightClick: "Правая кнопка",
     leftClick: "Левая кнопка",

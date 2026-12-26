@@ -1,3 +1,5 @@
+import { MousePointer2 } from "lucide-react";
+import { useRemoteTouch } from "../../hooks/useRemoteTouch";
 import { RemoteTouchControls, touchRemote } from "./RemoteTouchControls";
 import { useEffect, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
@@ -15,8 +17,7 @@ export function RdpView({address, port, hostId, active = true, fullscreen, onTog
   const saved = useHostStore(s => s.hosts.find(h => h.id === hostId && h.address === address)?.remote_desktop?.rdp);
   const profile = saved?.port === port ? saved : undefined;
   const canvas = useRef<HTMLCanvasElement>(null);
-  const [right,setRight]=useState(false);
-  const touchButton=useRef(0);
+  const [drag,setDrag]=useState(false);
   const pointer=useRef({x:0,y:0});
   const session = useRef<string | null>(null);
   const frameSequence = useRef(0);
@@ -130,6 +131,9 @@ export function RdpView({address, port, hostId, active = true, fullscreen, onTog
       autoAttempted.current = true; void connect();
     }
   }, [ready, active, autoEligible]);
+  const touch = useRemoteTouch({canvas,active,connected,drag,
+    move:p=>{pointer.current=p;send({kind:"move",x:p.x,y:p.y});},
+    button:(p,button,down)=>{pointer.current=p;send({kind:"button",x:p.x,y:p.y,button,down});}});
   const statusKey: Record<string,string> = {"Connected":"connected","Connecting…":"connecting","Disconnected":"disconnected","Certificate confirmation required":"certificateRequired","Certificate rejected":"certificateRejected","Connection failed":"connectionFailed"};
   const displayStatus=statusKey[status]?t("hosts.remote."+statusKey[status]):status;
   const toolbarButton="rounded-md border border-[var(--border)] bg-[var(--surface-container)] px-2.5 py-1 text-xs hover:bg-[var(--surface-high)]";
@@ -141,7 +145,7 @@ export function RdpView({address, port, hostId, active = true, fullscreen, onTog
       <button className={toolbarButton} onClick={onToggleFullscreen}>{t(fullscreen ? "hosts.remote.exitFullscreen" : "hosts.remote.fullscreen")}</button>
       <button className={toolbarButton} onClick={onClose}>{t("hosts.remote.close")}</button>
     </div>
-    {connected && touchRemote() && <RemoteTouchControls right={right} setRight={setRight} text={value=>{for(const char of value){const codepoint=char.codePointAt(0)!;send({kind:"unicode",codepoint,down:true});send({kind:"unicode",codepoint,down:false});}}} specialKey={key=>{const down=rdpKey(key,key,true),up=rdpKey(key,key,false);if(down&&up){send(down);send(up);}}} scroll={up=>send({kind:"wheel",...pointer.current,units:up?120:-120,vertical:true})}/>}
+    {connected && touchRemote() && <RemoteTouchControls drag={drag} setDrag={setDrag} zoom={touch.zoom} zoomBy={touch.zoomBy} resetZoom={touch.reset} text={value=>{for(const char of value){const codepoint=char.codePointAt(0)!;send({kind:"unicode",codepoint,down:true});send({kind:"unicode",codepoint,down:false});}}} specialKey={key=>{const down=rdpKey(key,key,true),up=rdpKey(key,key,false);if(down&&up){send(down);send(up);}}} scroll={up=>send({kind:"wheel",...pointer.current,units:up?120:-120,vertical:true})}/>}
     {!busy && candidate && <div className="flex flex-col gap-2 rounded border p-3"><strong>{t(fingerprint ? "hosts.remote.certificateChanged" : "hosts.remote.certificateUnknown")}</strong><span>{t("hosts.remote.verifyFingerprint")}</span><code className="break-all">{candidate}</code><label><input type="checkbox" checked={remember} onChange={e=>setRemember(e.target.checked)}/> {t("hosts.remote.rememberCertificate")}</label><div className="flex gap-3"><button onClick={()=>{setCandidate("");setPassword("");pendingCert.current=false;setShowForm(true);setStatus("Certificate rejected");}}>{t("common.cancel")}</button><button onClick={()=>{const pin=candidate;if(remember)localStorage.setItem(trustKey,pin);else localStorage.removeItem(trustKey);setFingerprint(pin);void connect(pin);}}>{t("hosts.remote.trustConnect")}</button></div></div>}
     {canReconnect && <div className="flex gap-2"><button className={toolbarButton} onClick={()=>void connect()}>{t("hosts.remote.reconnect")}</button><button className={toolbarButton} onClick={()=>setManualForm(true)}>{t("hosts.remote.editLogin")}</button></div>}
     {showForm && !canReconnect && !busy && !candidate && <form className="flex flex-wrap gap-2" onSubmit={e=>{e.preventDefault();void connect();}}>
@@ -149,18 +153,20 @@ export function RdpView({address, port, hostId, active = true, fullscreen, onTog
       <input aria-label={t("hosts.remote.password")} className="rounded border border-[var(--border)] bg-[var(--surface-container)] px-2 py-1" placeholder={profile?.credential_id && profile.username === username ? t("hosts.remote.useSavedPassword") : t("hosts.remote.password")} type="password" value={password} onChange={e=>setPassword(e.target.value)}/>
       <button className={toolbarButton} disabled={!ready}>{t("hosts.remote.connect")}</button>
     </form>}
-    <div className="min-h-0 flex-1 overflow-hidden bg-black" style={{visibility:connected?"visible":"hidden"}}>
-      <canvas ref={canvas} tabIndex={0} className="h-full w-full object-contain outline-none" style={{touchAction:"none"}}
+    <div className="relative min-h-0 flex-1 overflow-hidden bg-black" style={{visibility:connected?"visible":"hidden"}}>
+      <canvas ref={canvas} tabIndex={0} className="block h-full w-full object-contain outline-none" style={touch.style}
         onContextMenu={e=>e.preventDefault()}
-        onPointerDown={e=>{const p=canvasPoint(e.currentTarget,e.clientX,e.clientY);if(!p.inside||!e.isPrimary)return;e.preventDefault();e.currentTarget.focus();e.currentTarget.setPointerCapture(e.pointerId);pointer.current=p;touchButton.current=e.pointerType==="touch"?(right?2:0):e.button;send({kind:"button",x:p.x,y:p.y,button:touchButton.current,down:true});}}
-        onPointerMove={e=>{const p=canvasPoint(e.currentTarget,e.clientX,e.clientY);if(e.isPrimary&&(p.inside||e.buttons)){pointer.current=p;send({kind:"move",x:p.x,y:p.y});}}}
-        onPointerUp={e=>{const p=canvasPoint(e.currentTarget,e.clientX,e.clientY);if(e.isPrimary){pointer.current=p;send({kind:"button",x:p.x,y:p.y,button:e.pointerType==="touch"?touchButton.current:e.button,down:false});}}}
-        onPointerCancel={release}
+        onPointerDown={e=>{if(touch.onPointerDown(e))return;const p=canvasPoint(e.currentTarget,e.clientX,e.clientY);if(!p.inside||!e.isPrimary)return;e.preventDefault();e.currentTarget.focus();e.currentTarget.setPointerCapture(e.pointerId);pointer.current=p;send({kind:"button",x:p.x,y:p.y,button:e.button,down:true});}}
+        onPointerMove={e=>{if(touch.onPointerMove(e))return;const p=canvasPoint(e.currentTarget,e.clientX,e.clientY);if(e.isPrimary&&(p.inside||e.buttons)){pointer.current=p;send({kind:"move",x:p.x,y:p.y});}}}
+        onPointerUp={e=>{if(touch.onPointerUp(e))return;const p=canvasPoint(e.currentTarget,e.clientX,e.clientY);if(e.isPrimary){pointer.current=p;send({kind:"button",x:p.x,y:p.y,button:e.button,down:false});}}}
+        onPointerCancel={e=>{if(!touch.onPointerCancel(e))release();}}
+        onLostPointerCapture={e=>{touch.onPointerCancel(e);}}
         onWheel={e=>{const p=canvasPoint(e.currentTarget,e.clientX,e.clientY);if(!p.inside)return;if(e.deltaY)send({kind:"wheel",x:p.x,y:p.y,units:e.deltaY<0?120:-120,vertical:true});if(e.deltaX)send({kind:"wheel",x:p.x,y:p.y,units:e.deltaX>0?120:-120,vertical:false});}}
         onKeyDown={e=>{const k=rdpKey(e.code,e.key,true);if(k){e.preventDefault();e.stopPropagation();pressed.current.set(e.code,k);send(k);}}}
         onKeyUp={e=>{const k=pressed.current.get(e.code);if(k&&(k.kind==="key"||k.kind==="unicode")){e.preventDefault();e.stopPropagation();pressed.current.delete(e.code);send({...k,down:false});}}}
         onBlur={release}
       />
+      <div ref={touch.cursor} className="pointer-events-none absolute left-0 top-0 z-10" style={{display:"none"}}><MousePointer2 size={22} fill="white" stroke="black" strokeWidth={1.5}/></div>
     </div>
   </div>;
 }

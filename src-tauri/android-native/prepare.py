@@ -20,6 +20,14 @@ if not any(p.get(a("name")) == "android.permission.MANAGE_EXTERNAL_STORAGE" for 
     root.insert(0, ET.Element("uses-permission", {a("name"): "android.permission.MANAGE_EXTERNAL_STORAGE"}))
 application = root.find("application")
 assert application is not None
+# Keep the WebView and remote sessions alive when Android rotates the launcher activity.
+for activity in application.findall("activity"):
+    if (activity.get(a("name")) or "").endswith("MainActivity"):
+        changes = list(filter(None, (activity.get(a("configChanges")) or "").split("|")))
+        for change in ("orientation", "screenSize", "screenLayout", "keyboardHidden"):
+            if change not in changes:
+                changes.append(change)
+        activity.set(a("configChanges"), "|".join(changes))
 provider_name = "com.wworm92.termsh.TermshUpdateFileProvider"
 if not any(p.get(a("name")) == provider_name for p in application.findall("provider")):
     provider = ET.SubElement(application, "provider", {
@@ -34,4 +42,4 @@ xml.mkdir(parents=True, exist_ok=True)
 rules = main.parent.parent / "proguard-rules.pro"
 if rules.exists():
     with rules.open("a") as out:
-        out.write("\n-keep class com.wworm92.termsh.TermshBridgePlugin { *; }\n-keep class com.wworm92.termsh.InstallArgs { *; }\n-keep class com.wworm92.termsh.CopyArgs { *; }\n")
+        out.write("\n-keep class com.wworm92.termsh.TermshBridgePlugin { *; }\n-keep class com.wworm92.termsh.InstallArgs { *; }\n-keep class com.wworm92.termsh.CopyArgs { *; }\n-keep class com.wworm92.termsh.RemoteFullscreenArgs { *; }\n")
