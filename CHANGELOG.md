@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.10.20] - 2026-12-26
+
+### Changed
+
+- **Simpler host menus** — remove the options buttons from host cards and rows, and remove service status badges. Show remote desktop actions only after the RDP or VNC protocol is detected on the corresponding port; keep the other host actions available immediately.
+
 ## [0.10.19] - 2026-12-26
 
 ### Changed
@@ -303,7 +309,8 @@ details.
 - **0.1.0 / 0.1.1** (2026-09-23) — initial release: SSH terminal, SFTP,
   encrypted keychain, port forwarding, snippets, optional self-hosted sync.
 
-[Unreleased]: https://github.com/WWWorm92/TermSH/compare/v0.10.19...HEAD
+[Unreleased]: https://github.com/WWWorm92/TermSH/compare/v0.10.20...HEAD
+[0.10.20]: https://github.com/WWWorm92/TermSH/compare/v0.10.19...v0.10.20
 [0.10.19]: https://github.com/WWWorm92/TermSH/compare/v0.10.18...v0.10.19
 [0.10.18]: https://github.com/WWWorm92/TermSH/compare/v0.10.17...v0.10.18
 [0.10.17]: https://github.com/WWWorm92/TermSH/compare/v0.10.16...v0.10.17

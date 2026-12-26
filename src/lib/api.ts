@@ -347,6 +347,8 @@ export const api = {
   saveHost: (input: HostInput, hostId?: string) =>
     invoke<Host>("host_save", { input, hostId: hostId ?? null }),
   deleteHost: (id: string) => invoke<void>("host_delete", { id }),
+  identifyRemoteDesktop: (address: string, port: number, protocol: "rdp"|"vnc") =>
+    invoke<boolean>("identify_remote_desktop", { address, port, protocol }),
   openRdp: (id: string, address: string, port: number, username: string, password: string, fingerprint: string | null) =>
     invoke<void>("rdp_open", { id, address, port, username, password, fingerprint }),
   openVncTransport: (id: string, address: string, port: number) => invoke<string>("vnc_transport_open", { id, address, port }),
