@@ -2,6 +2,7 @@ import type { hostsEn } from "../en/hosts";
 
 export const hostsId: typeof hostsEn = {
   remote: {
+    tlsCompatibility: "Mencoba ulang koneksi aman TLS 1.2…",
     keyboard: "Papan ketik",
     rightClick: "Klik kanan",
     leftClick: "Klik kiri",
