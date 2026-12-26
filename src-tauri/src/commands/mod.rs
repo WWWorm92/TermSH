@@ -473,6 +473,16 @@ pub fn host_save(state: State<AppState>, input: HostInput, host_id: Option<Strin
         existing.as_ref().and_then(|h| h.os_icon.clone())
     };
     let jump_host_id = input.jump_host_id;
+    let previous_remote = existing.as_ref().and_then(|h| h.remote_desktop.as_ref());
+    let same_address = existing.as_ref().is_some_and(|h| h.address == input.address);
+    let remote_desktop = match input.remote_desktop {
+        Some(settings) => Some(crate::db::models::RemoteDesktopSettings {
+            rdp: save_remote_profile(&state, settings.rdp, previous_remote.and_then(|s| s.rdp.as_ref()), same_address, true)?,
+            vnc: save_remote_profile(&state, settings.vnc, previous_remote.and_then(|s| s.vnc.as_ref()), same_address, false)?,
+        }),
+        None if same_address => previous_remote.cloned(),
+        None => None,
+    };
 
     let host = Host {
         id,
@@ -487,17 +497,81 @@ pub fn host_save(state: State<AppState>, input: HostInput, host_id: Option<Strin
         last_connected_at,
         os_icon,
         jump_host_id,
+        remote_desktop,
         created_at,
         updated_at: now,
     };
 
     state.db.save_host(&host).map_err(|e| e.to_string())?;
+    if let Some(settings) = previous_remote {
+        for profile in [&settings.rdp, &settings.vnc].into_iter().flatten() {
+            if let Some(id) = &profile.credential_id { let _ = state.db.delete_unused_remote_credential(id); }
+        }
+    }
     Ok(host)
+}
+
+fn save_remote_profile(
+    state: &AppState,
+    input: Option<crate::db::models::RemoteDesktopProfileInput>,
+    previous: Option<&crate::db::models::RemoteDesktopProfile>,
+    same_address: bool,
+    rdp: bool,
+) -> Result<Option<crate::db::models::RemoteDesktopProfile>, String> {
+    use crate::db::models::RemoteDesktopProfile;
+    let Some(input) = input else { return Ok(None); };
+    if input.port == 0 { return Err("Invalid remote desktop port".into()); }
+    let username = if rdp { input.username.trim().to_owned() } else { String::new() };
+    let existing = previous.filter(|p| same_address && p.port == input.port && p.username == username)
+        .and_then(|p| p.credential_id.clone());
+    let credential_id = match input.password {
+        None => existing,
+        Some(password) if password.is_empty() => None,
+        Some(password) => {
+            if !state.vault.is_unlocked() { return Err("Vault must be unlocked to save passwords".into()); }
+            let (ciphertext, nonce) = state.vault.encrypt(password.as_bytes())?;
+            let now = Utc::now().to_rfc3339();
+            let credential = Credential {
+                id: Uuid::new_v4().to_string(), kind: "password".into(), ciphertext, nonce,
+                passphrase_ciphertext: None, passphrase_nonce: None, name: String::new(),
+                key_type: String::new(), public_key: String::new(), fingerprint: String::new(),
+                username: None, created_at: now.clone(), updated_at: now,
+            };
+            state.db.save_credential(&credential).map_err(|e| e.to_string())?;
+            Some(credential.id)
+        }
+    };
+    Ok(Some(RemoteDesktopProfile { port: input.port, username, credential_id }))
+}
+
+#[tauri::command]
+pub fn host_remote_password(state: State<AppState>, host_id: String, protocol: String, address: String, port: u16, username: String) -> Result<Option<String>, String> {
+    if !state.vault.is_unlocked() { return Err("Vault must be unlocked to use saved passwords".into()); }
+    let host = state.db.get_host(&host_id).map_err(|e| e.to_string())?.ok_or("Host not found")?;
+    if host.address != address { return Ok(None); }
+    let Some(settings) = host.remote_desktop else { return Ok(None); };
+    let profile = match protocol.as_str() {
+        "rdp" => settings.rdp,
+        "vnc" => settings.vnc,
+        _ => return Err("Unknown remote desktop protocol".into()),
+    };
+    let Some(profile) = profile.filter(|p| p.port == port && p.username == username) else { return Ok(None); };
+    let Some(id) = profile.credential_id else { return Ok(None); };
+    let Some(credential) = state.db.get_credential(&id).map_err(|e| e.to_string())?.filter(|c| c.kind == "password") else { return Ok(None); };
+    let bytes = state.vault.decrypt(&credential.ciphertext, &credential.nonce)?;
+    String::from_utf8(bytes).map(Some).map_err(|_| "Invalid saved password".into())
 }
 
 #[tauri::command]
 pub fn host_delete(state: State<AppState>, id: String) -> Result<(), String> {
-    state.db.delete_host(&id).map_err(|e| e.to_string())
+    let remote = state.db.get_host(&id).map_err(|e| e.to_string())?.and_then(|h| h.remote_desktop);
+    state.db.delete_host(&id).map_err(|e| e.to_string())?;
+    if let Some(settings) = remote {
+        for profile in [settings.rdp, settings.vnc].into_iter().flatten() {
+            if let Some(id) = &profile.credential_id { let _ = state.db.delete_unused_remote_credential(id); }
+        }
+    }
+    Ok(())
 }
 
 #[tauri::command]
