@@ -267,6 +267,7 @@ pub fn run() {
             commands::host_list,
             commands::host_save,
             commands::host_delete,
+            commands::host_remote_password,
             commands::folder_list,
             commands::folder_save,
             commands::folder_delete,
