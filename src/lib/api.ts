@@ -348,6 +348,7 @@ export const api = {
   deleteHost: (id: string) => invoke<void>("host_delete", { id }),
   openRdp: (id: string, address: string, port: number, username: string, password: string, fingerprint: string | null) =>
     invoke<void>("rdp_open", { id, address, port, username, password, fingerprint }),
+  getRdpFrame: (id: string, after: number) => invoke<ArrayBuffer>("rdp_frame", { id, after }),
   closeRdp: (id: string) => invoke<void>("rdp_close", { id }),
   sendRdpInput: (id: string, events: RdpInputEvent[]) => invoke<void>("rdp_input", { id, events }),
   getRemotePassword: (hostId: string, protocol: "rdp" | "vnc", address: string, port: number, username = "") =>

@@ -83,19 +83,57 @@ pub(crate) enum RdpInput {
     ReleaseAll,
 }
 
+type RdpFrameSlot = Arc<tokio::sync::Mutex<Option<(u32, Vec<u8>)>>>;
+
 struct RdpProcess {
     cancel: tokio::sync::oneshot::Sender<()>,
     input: tokio::sync::mpsc::Sender<Vec<RdpInput>>,
+    frame: RdpFrameSlot,
 }
 
 #[derive(Default)]
 pub(crate) struct RdpProcesses(tokio::sync::Mutex<std::collections::HashMap<String, RdpProcess>>);
 
 impl RdpProcesses {
+    pub(crate) async fn take_frame(&self, id: &str, after: u32) -> Result<Vec<u8>, String> {
+        let slot = self.0.lock().await.get(id).map(|p| p.frame.clone()).ok_or("RDP session closed")?;
+        let frame = slot.lock().await;
+        Ok(match frame.as_ref() {
+            Some((sequence, packet)) if *sequence != after => packet.clone(),
+            _ => Vec::new(),
+        })
+    }
     pub(crate) async fn send(&self, id: &str, events: Vec<RdpInput>) -> Result<(), String> {
         if events.is_empty() || events.len() > 128 { return Err("Invalid RDP input batch".into()); }
         let sender = self.0.lock().await.get(id).map(|p| p.input.clone()).ok_or("RDP session closed")?;
         sender.try_send(events).map_err(|e| e.to_string())
+    }
+}
+
+fn rdp_frame_packet(width: u64, height: u64, bytes: u64) -> std::io::Result<Vec<u8>> {
+    if width == 0 || height == 0 || width > 8192 || height > 8192
+        || bytes == 0 || bytes > 67_108_864
+        || width.checked_mul(height).and_then(|n| n.checked_mul(4)) != Some(bytes) {
+        return Err(std::io::Error::other("Invalid RDP frame"));
+    }
+    let mut packet = vec![0u8; bytes as usize + 12];
+    packet[..4].copy_from_slice(&(width as u32).to_le_bytes());
+    packet[4..8].copy_from_slice(&(height as u32).to_le_bytes());
+    Ok(packet)
+}
+
+#[cfg(test)]
+mod rdp_frame_tests {
+    use super::*;
+    #[test]
+    fn validates_binary_frame_header() {
+        let packet = rdp_frame_packet(1280, 720, 1280 * 720 * 4).unwrap();
+        assert_eq!(&packet[..4], &1280u32.to_le_bytes());
+        assert_eq!(&packet[4..8], &720u32.to_le_bytes());
+        assert_eq!(packet.len(), 1280 * 720 * 4 + 12);
+        assert!(rdp_frame_packet(1280, 720, 1).is_err());
+        assert!(rdp_frame_packet(0, 720, 0).is_err());
+        assert!(rdp_frame_packet(u64::MAX, 720, 4).is_err());
     }
 }
 
@@ -119,22 +157,29 @@ async fn rdp_open(app: tauri::AppHandle, state: tauri::State<'_, RdpProcesses>, 
     input.write_all(format!("{}\n", request).as_bytes()).await.map_err(|e| e.to_string())?;
     let (cancel, cancelled) = tokio::sync::oneshot::channel();
     let (input_tx, mut input_rx) = tokio::sync::mpsc::channel::<Vec<RdpInput>>(32);
-    sessions.insert(id.clone(), RdpProcess { cancel, input: input_tx });
+    let frame: RdpFrameSlot = Arc::new(tokio::sync::Mutex::new(None));
+    sessions.insert(id.clone(), RdpProcess { cancel, input: input_tx, frame: frame.clone() });
     drop(sessions);
     tauri::async_runtime::spawn(async move {
         let mut reader = tokio::io::BufReader::new(output);
         let work = async {
+            let mut sequence = 0u32;
             loop {
                 let mut line = String::new();
                 if reader.read_line(&mut line).await? == 0 { break; }
                 let mut event: serde_json::Value = serde_json::from_str(&line).map_err(std::io::Error::other)?;
                 if event["event"] == "frame" {
+                    let width = event["width"].as_u64().unwrap_or(0);
+                    let height = event["height"].as_u64().unwrap_or(0);
                     let n = event["bytes"].as_u64().unwrap_or(0);
-                    if n == 0 || n > 67108864 { return Err(std::io::Error::other("Invalid frame")); }
-                    let mut pixels = vec![0u8; n as usize];
-                    reader.read_exact(&mut pixels).await?;
-                    use base64::Engine;
-                    event["pixels"] = serde_json::Value::String(base64::engine::general_purpose::STANDARD.encode(pixels));
+                    let mut packet = rdp_frame_packet(width, height, n)?;
+                    reader.read_exact(&mut packet[12..]).await?;
+                    sequence = sequence.wrapping_add(1).max(1);
+                    packet[8..12].copy_from_slice(&sequence.to_le_bytes());
+                    // Replace, rather than queue, snapshots. The renderer pulls
+                    // the latest frame as a binary IPC response when ready.
+                    *frame.lock().await = Some((sequence, packet));
+                    continue;
                 }
                 event["id"] = serde_json::Value::String(id.clone());
                 let _ = app.emit("rdp-event", event);
@@ -284,6 +329,7 @@ pub fn run() {
             rdp_open,
             rdp_close,
             commands::rdp_input,
+            commands::rdp_frame,
             vnc_transport_open,
             vnc_transport_write,
             vnc_transport_close,

@@ -2,11 +2,12 @@ import { useEffect, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { useTranslation } from "react-i18next";
 import { api, type RdpInputEvent } from "../../lib/api";
+import { decodeRdpFrame } from "../../lib/rdpFrame";
 import { canvasPoint, enqueueRdpInput, rdpKey } from "../../lib/rdpInput";
 import { useHostStore } from "../../stores/useHostStore";
 
 type Props = { address: string; port: number; hostId?: string; active?: boolean; fullscreen?: boolean; onToggleFullscreen?: () => void; onClose: () => void };
-type Event = { id: string; event: string; width?: number; height?: number; pixels?: string; message?: string; fingerprint?: string };
+type Event = { id: string; event: string; message?: string; fingerprint?: string };
 
 export function RdpView({address, port, hostId, active = true, fullscreen, onToggleFullscreen, onClose}: Props) {
   const { t } = useTranslation();
@@ -14,6 +15,7 @@ export function RdpView({address, port, hostId, active = true, fullscreen, onTog
   const profile = saved?.port === port ? saved : undefined;
   const canvas = useRef<HTMLCanvasElement>(null);
   const session = useRef<string | null>(null);
+  const frameSequence = useRef(0);
   const [username, setUsername] = useState(profile?.username ?? "");
   const [password, setPassword] = useState("");
   const trustKey = "termsh.rdp.pin:" + JSON.stringify([address.toLowerCase(), port]);
@@ -73,24 +75,42 @@ export function RdpView({address, port, hostId, active = true, fullscreen, onTog
       }
       if (e.event === "error" && !pendingCert.current) setStatus(e.message || "Connection failed");
       if (e.event === "closed") { session.current = null; live.current = false; queue.current = []; pressed.current.clear(); setConnected(false); setBusy(false); setShowForm(!pendingCert.current); setStatus(s => s === "Connected" ? "Disconnected" : s); }
-      if (e.event === "frame" && e.width && e.height && e.pixels && canvas.current) {
-        const c = canvas.current;
-        if (e.width * e.height > 16777216) return;
-        const raw = atob(e.pixels);
-        if (raw.length !== e.width * e.height * 4) return;
-        const pixels = Uint8ClampedArray.from(raw, x => x.charCodeAt(0));
-        if (c.width !== e.width) c.width = e.width;
-        if (c.height !== e.height) c.height = e.height;
-        c.getContext("2d")?.putImageData(new ImageData(pixels,e.width,e.height),0,0);
-      }
     });
     void subscription.then(() => { if (!disposed) setReady(true); }).catch(e => { if (!disposed) {setStatus(String(e)); setShowForm(true);} });
     return () => { disposed = true; mounted.current = false; live.current = false; cancelAnimationFrame(raf.current); raf.current=0; queue.current=[]; pressed.current.clear(); void subscription.then(fn => fn()).catch(()=>{}); if (session.current) void api.closeRdp(session.current).catch(()=>{}); session.current=null; };
   }, []);
+  useEffect(() => {
+    if (!active || !connected) return;
+    let disposed = false;
+    let drawRaf = 0;
+    let lastPull = 0;
+    const id = session.current;
+    const tick = (now: number) => {
+      if (disposed || !id || session.current !== id) return;
+      if (now - lastPull < 30) { drawRaf = requestAnimationFrame(tick); return; }
+      lastPull = now;
+      // At most one binary frame request is in flight. If rendering is slow,
+      // the backend keeps only the newest complete snapshot.
+      void api.getRdpFrame(id,frameSequence.current).then(buffer => {
+        if (disposed || session.current !== id || !canvas.current) return;
+        const frame = decodeRdpFrame(buffer);
+        if (!frame) return;
+        const c = canvas.current;
+        if (c.width !== frame.width) c.width = frame.width;
+        if (c.height !== frame.height) c.height = frame.height;
+        c.getContext("2d")?.putImageData(new ImageData(frame.pixels,frame.width,frame.height),0,0);
+        frameSequence.current = frame.sequence;
+      }).catch(() => {
+        // A pending pull can race with normal session closure.
+      }).finally(() => { if (!disposed) drawRaf = requestAnimationFrame(tick); });
+    };
+    drawRaf = requestAnimationFrame(tick);
+    return () => { disposed = true; cancelAnimationFrame(drawRaf); };
+  },[active,connected]);
   async function connect(pin = fingerprint) {
     if (session.current) return;
     pendingCert.current = false; setCandidate(""); setShowForm(false);
-    const id = crypto.randomUUID(); session.current = id; setBusy(true); setStatus("Connecting…");
+    const id = crypto.randomUUID(); frameSequence.current=0; session.current = id; setBusy(true); setStatus("Connecting…");
     try {
       const secret = password || (hostId && profile?.credential_id && profile.username === username ? await api.getRemotePassword(hostId,"rdp",address,port,username) ?? "" : "");
       if (!mounted.current || session.current !== id) return;

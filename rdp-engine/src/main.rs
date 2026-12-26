@@ -1,7 +1,7 @@
 use anyhow::{Context, Result};
 use ironrdp::{connector, pdu::{gcc::{ConnectionType, KeyboardType, RdpVersion}, rdp::{capability_sets::MajorPlatformType, client_info::{PerformanceFlags, TimezoneInfo}}}};
 use serde::Deserialize;
-use std::{io::{self, BufRead, Read, Write}, net::{TcpStream, ToSocketAddrs}, sync::Arc, time::Duration};
+use std::{io::{self, BufRead, Read, Write}, net::{TcpStream, ToSocketAddrs}, sync::Arc, time::{Duration, Instant}};
 use x509_cert::der::Decode;
 mod remote_input;
 use remote_input::{InputEvent, apply_event};
@@ -44,6 +44,7 @@ fn connect(req: Request) -> Result<()> {
     anyhow::ensure!(req.port != 0 && !req.host.trim().is_empty(), "Invalid endpoint");
     let addr = (req.host.as_str(), req.port).to_socket_addrs()?.next().context("No address")?;
     let tcp = TcpStream::connect_timeout(&addr, Duration::from_secs(10))?;
+    tcp.set_nodelay(true)?;
     tcp.set_read_timeout(Some(Duration::from_secs(15)))?;
     tcp.set_write_timeout(Some(Duration::from_secs(15)))?;
     let local = tcp.local_addr()?;
@@ -96,7 +97,7 @@ fn connect(req: Request) -> Result<()> {
     io::stdout().flush()?;
     // Keep TLS and the RDP state machine on one thread. A short read timeout
     // lets the worker service queued input even when the desktop is idle.
-    framed.get_inner_mut().0.sock.set_read_timeout(Some(Duration::from_millis(20)))?;
+    framed.get_inner_mut().0.sock.set_read_timeout(Some(Duration::from_millis(8)))?;
     let (input_tx, input_rx) = std::sync::mpsc::sync_channel::<Vec<InputEvent>>(32);
     std::thread::spawn(move || {
         let stdin = io::stdin();
@@ -121,6 +122,25 @@ fn connect(req: Request) -> Result<()> {
         share_id: result.share_id, compression_type: result.compression_type,
         enable_server_pointer: result.enable_server_pointer, pointer_software_rendering: result.pointer_software_rendering,
     }.build();
+    // The protocol thread must never wait for the UI to consume a frame.
+    // Send at most 30 snapshots per second; a full queue keeps the image dirty
+    // so the next successful snapshot contains every intervening update.
+    const FRAME_INTERVAL: Duration = Duration::from_millis(33);
+    struct Frame { width: u16, height: u16, pixels: Vec<u8> }
+    let (frame_tx, frame_rx) = std::sync::mpsc::sync_channel::<Frame>(1);
+    std::thread::spawn(move || {
+        for frame in frame_rx {
+            let mut out = io::stdout().lock();
+            let result = (|| -> io::Result<()> {
+                writeln!(out, "{}", serde_json::json!({"event":"frame","width":frame.width,"height":frame.height,"bytes":frame.pixels.len()}))?;
+                out.write_all(&frame.pixels)?;
+                out.flush()
+            })();
+            if result.is_err() { break; }
+        }
+    });
+    let mut dirty = true;
+    let mut last_frame = Instant::now() - FRAME_INTERVAL;
     loop {
         // Bound each drain so continuous mouse motion cannot starve the server.
         for _ in 0..4 {
@@ -138,6 +158,15 @@ fn connect(req: Request) -> Result<()> {
                 Err(std::sync::mpsc::TryRecvError::Disconnected) => return Ok(()),
             }
         }
+        if dirty && last_frame.elapsed() >= FRAME_INTERVAL {
+            last_frame = Instant::now();
+            let frame = Frame { width: image.width(), height: image.height(), pixels: image.data().to_vec() };
+            match frame_tx.try_send(frame) {
+                Ok(()) => dirty = false,
+                Err(std::sync::mpsc::TrySendError::Full(_)) => {},
+                Err(std::sync::mpsc::TrySendError::Disconnected(_)) => return Ok(()),
+            }
+        }
         let (action, payload) = match framed.read_pdu() {
             Ok(pdu) => pdu,
             Err(e) if matches!(e.kind(), io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut) => continue,
@@ -146,12 +175,7 @@ fn connect(req: Request) -> Result<()> {
         for output in stage.process(&mut image, action, &payload, framed.last_read_at()).context("Process RDP graphics or channel packet")? {
             match output {
                 ActiveStageOutput::ResponseFrame(frame) => framed.write_all(&frame)?,
-                ActiveStageOutput::GraphicsUpdate(_) => {
-                    let mut out = io::stdout().lock();
-                    writeln!(out, "{}", serde_json::json!({"event":"frame","width":image.width(),"height":image.height(),"bytes":image.data().len()}))?;
-                    out.write_all(image.data())?;
-                    out.flush()?;
-                }
+                ActiveStageOutput::GraphicsUpdate(_) => dirty = true,
                 ActiveStageOutput::Terminate(_) => return Ok(()),
                 _ => {}
             }

@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.10.17] - 2026-12-26
+
+### Fixed
+
+- **RDP responsiveness** — transfer desktop frames as binary data, limit snapshot frequency, discard outdated snapshots, and prioritize input independently of rendering. Hidden remote desktops no longer consume UI rendering time.
+
 ## [0.10.16] - 2026-12-26
 
 ### Added
@@ -278,7 +284,8 @@ details.
 - **0.1.0 / 0.1.1** (2026-09-23) — initial release: SSH terminal, SFTP,
   encrypted keychain, port forwarding, snippets, optional self-hosted sync.
 
-[Unreleased]: https://github.com/WWWorm92/TermSH/compare/v0.10.16...HEAD
+[Unreleased]: https://github.com/WWWorm92/TermSH/compare/v0.10.17...HEAD
+[0.10.17]: https://github.com/WWWorm92/TermSH/compare/v0.10.16...v0.10.17
 [0.10.16]: https://github.com/WWWorm92/TermSH/compare/v0.10.15...v0.10.16
 [0.10.15]: https://github.com/WWWorm92/TermSH/compare/v0.10.14...v0.10.15
 [0.10.0]: https://github.com/termimus/termimus-ssh/compare/v0.9.0...v0.10.0
