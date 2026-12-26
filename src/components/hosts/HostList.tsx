@@ -361,8 +361,6 @@ export function HostList({ active = true, onOpenTerminal, onOpenSftp, onOpenTunn
     [deleteFolder, folderTree, t]
   );
 
-  const openSavedRdp = useCallback((host: Host) => {const profile=host.remote_desktop?.rdp;if(profile)onOpenRdp?.(host.address,profile.port,host.id);},[onOpenRdp]);
-  const openSavedVnc = useCallback((host: Host) => {const profile=host.remote_desktop?.vnc;if(profile)onOpenVnc?.(host.address,profile.port,host.id);},[onOpenVnc]);
 
   const renderFolderGrid = (list: Folder[]) => (
     <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3">
@@ -636,8 +634,6 @@ export function HostList({ active = true, onOpenTerminal, onOpenSftp, onOpenTunn
                   latencyMs={statusByHostId[host.id]?.latencyMs}
                   isMenuOpen={activeMenuHostId === host.id}
                   onConnect={handleConnect}
-                  onRdp={openSavedRdp}
-                  onVnc={openSavedVnc}
                   onToggleMenu={handleToggleMenu}
                   onSftp={handleSftpClick}
                   onTunnels={onOpenTunnels}
@@ -669,8 +665,6 @@ export function HostList({ active = true, onOpenTerminal, onOpenSftp, onOpenTunn
                   latencyMs={statusByHostId[host.id]?.latencyMs}
                   isMenuOpen={activeMenuHostId === host.id}
                   onConnect={handleConnect}
-                  onRdp={openSavedRdp}
-                  onVnc={openSavedVnc}
                   onToggleMenu={handleToggleMenu}
                   onSftp={handleSftpClick}
                   onTunnels={onOpenTunnels}
@@ -742,8 +736,6 @@ export function HostList({ active = true, onOpenTerminal, onOpenSftp, onOpenTunn
                     latencyMs={statusByHostId[host.id]?.latencyMs}
                     isMenuOpen={activeMenuHostId === host.id}
                     onConnect={handleConnect}
-                  onRdp={openSavedRdp}
-                  onVnc={openSavedVnc}
                     onToggleMenu={handleToggleMenu}
                     onSftp={handleSftpClick}
                     onTunnels={onOpenTunnels}
@@ -775,8 +767,6 @@ export function HostList({ active = true, onOpenTerminal, onOpenSftp, onOpenTunn
                     latencyMs={statusByHostId[host.id]?.latencyMs}
                     isMenuOpen={activeMenuHostId === host.id}
                     onConnect={handleConnect}
-                  onRdp={openSavedRdp}
-                  onVnc={openSavedVnc}
                     onToggleMenu={handleToggleMenu}
                     onSftp={handleSftpClick}
                     onTunnels={onOpenTunnels}
@@ -1142,8 +1132,6 @@ interface HostCardProps {
   latencyMs?: number | null;
   isMenuOpen: boolean;
   onConnect: (host: Host) => void;
-  onRdp: (host: Host) => void;
-  onVnc: (host: Host) => void;
   onToggleMenu: (hostId: string) => void;
   onSftp: (e: React.MouseEvent, host: Host) => void;
   onTunnels: () => void;
@@ -1160,8 +1148,6 @@ const HostCard = memo(function HostCard({
   latencyMs,
   isMenuOpen,
   onConnect,
-  onRdp,
-  onVnc,
   onToggleMenu,
   onSftp,
   onTunnels,
@@ -1236,9 +1222,7 @@ const HostCard = memo(function HostCard({
       </div>
 
       {/* Right Area: Action Menu Button (3 dots) */}
-      <div className="relative shrink-0 ml-2 flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
-        {host.remote_desktop?.rdp && <button className="rounded px-1.5 py-1 text-[10px] text-[var(--primary)] hover:bg-[var(--surface-high)]" title={t("hosts.remote.connectRdp")} onClick={()=>onRdp(host)}>RDP</button>}
-        {host.remote_desktop?.vnc && <button className="rounded px-1.5 py-1 text-[10px] text-[var(--primary)] hover:bg-[var(--surface-high)]" title={t("hosts.remote.connectVnc")} onClick={()=>onVnc(host)}>VNC</button>}
+      <div className="relative shrink-0 ml-2" onClick={(e) => e.stopPropagation()}>
         <button
           onClick={() => onToggleMenu(host.id)}
           title={t("hosts.options")}
