@@ -9,9 +9,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.10.15] - 2026-12-26
+
 ### Added
 
 - **Saved remote desktop profiles** — configure separate RDP and VNC ports and credentials in collapsible host editor sections. Passwords are stored in the encrypted vault and reused when connecting to the configured endpoint.
+
+### Fixed
+
+- **RDP compatibility** — add graphics-channel negotiation for newer GNOME Remote Desktop servers, report the failed connection stage, and keep the RDP worker window hidden on Windows.
+
+RDP remains experimental and view-only; live interoperability against individual servers still needs validation.
+
+## Inherited upstream development notes
+
+### Added
 
 - **Russian interface** — choose Русский in Settings → General to use Termimus
   in Russian. The Quick Connect dialog, update notice and lock screen are now
@@ -46,8 +58,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   highlighting cannot run at all. (#93)
 
 ### Fixed
-
-- **RDP compatibility** — add graphics-channel negotiation for newer GNOME Remote Desktop servers, report the failed connection stage, and keep the RDP worker window hidden on Windows.
 
 - **macOS: connections to local network hosts** — Termimus now asks for the
   macOS Local Network permission, so SSH, SFTP and tunnels to LAN hosts no
@@ -259,7 +269,8 @@ details.
 - **0.1.0 / 0.1.1** (2026-09-23) — initial release: SSH terminal, SFTP,
   encrypted keychain, port forwarding, snippets, optional self-hosted sync.
 
-[Unreleased]: https://github.com/termimus/termimus-ssh/compare/v0.10.0...HEAD
+[Unreleased]: https://github.com/WWWorm92/TermSH/compare/v0.10.15...HEAD
+[0.10.15]: https://github.com/WWWorm92/TermSH/compare/v0.10.14...v0.10.15
 [0.10.0]: https://github.com/termimus/termimus-ssh/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/termimus/termimus-ssh/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/termimus/termimus-ssh/compare/v0.7.0...v0.8.0

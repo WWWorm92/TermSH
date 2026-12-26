@@ -1,5 +1,7 @@
 # TermSH
 
+Version 0.10.15
+
 Local-first SSH and SFTP desktop client for Linux and Windows.
 
 ## Installation
@@ -11,6 +13,7 @@ Download the latest signed AppImage (Linux) or EXE (Windows) from [GitHub Releas
 - SSH hosts and groups, saved credentials and SSH agent authentication
 - Multiple terminals, split panes, per-host terminal themes
 - SFTP file management, SSH tunnels and snippets
+- Embedded RDP viewer (experimental, view-only) and VNC, with saved per-host connection profiles
 - CSV host import and export
 - Automatic OS recognition after SSH login
 - Local encrypted credential storage and signed updates
