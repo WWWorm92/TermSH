@@ -1,6 +1,6 @@
 # TermSH
 
-Version 0.10.19
+Version 0.10.20
 
 Local-first SSH and SFTP desktop client for Linux and Windows.
 

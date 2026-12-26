@@ -1,14 +1,6 @@
 import { memo } from "react";
 import { useTranslation } from "react-i18next";
-import {
-  Terminal,
-  FolderOpen,
-  Waypoints,
-  Pencil,
-  Trash2,
-  CopyPlus,
-  MoreVertical,
-} from "lucide-react";
+import { FolderOpen } from "lucide-react";
 import { Host } from "../../lib/api";
 import { DistroBadge } from "./DistroBadge";
 
@@ -17,14 +9,8 @@ export interface HostListRowProps {
   isConnecting?: boolean;
   isOnline: boolean;
   latencyMs?: number | null;
-  isMenuOpen: boolean;
   onConnect: (host: Host) => void;
-  onToggleMenu: (hostId: string) => void;
   onSftp: (e: React.MouseEvent, host: Host) => void;
-  onTunnels: () => void;
-  onEdit: (host: Host) => void;
-  onDuplicate: (host: Host) => void;
-  onDelete: (e: React.MouseEvent, host: Host) => void;
   onContextMenu?: (e: React.MouseEvent, host: Host) => void;
 }
 
@@ -33,14 +19,8 @@ export const HostListRow = memo(function HostListRow({
   isConnecting,
   isOnline,
   latencyMs,
-  isMenuOpen,
   onConnect,
-  onToggleMenu,
   onSftp,
-  onTunnels,
-  onEdit,
-  onDuplicate,
-  onDelete,
   onContextMenu,
 }: HostListRowProps) {
   const { t } = useTranslation();
@@ -135,7 +115,7 @@ export const HostListRow = memo(function HostListRow({
         ) : null}
       </div>
 
-      {/* 6. Column: Quick Action buttons + 3-dots menu */}
+      {/* 6. Column: Quick SFTP action */}
       <div className="flex items-center gap-1 shrink-0 ml-auto" onClick={(e) => e.stopPropagation()}>
         {/* Quick action: SFTP */}
         <button
@@ -146,90 +126,6 @@ export const HostListRow = memo(function HostListRow({
           <FolderOpen size={13} />
         </button>
 
-        {/* Options 3-dots */}
-        <div className="relative shrink-0">
-          <button
-            onClick={() => onToggleMenu(host.id)}
-            title={t("hosts.options")}
-            className="flex h-7 w-7 items-center justify-center rounded-lg text-[var(--text-muted)] opacity-80 group-hover:opacity-100 focus-visible:opacity-100 hover:bg-[var(--surface-high)] hover:text-white transition cursor-pointer"
-          >
-            <MoreVertical size={14} />
-          </button>
-
-          {isMenuOpen && (
-            <div className="absolute right-0 top-8 z-30 w-40 rounded-xl border border-[var(--border)] bg-[var(--surface-low)] p-1.5 shadow-2xl animate-in fade-in zoom-in-95 duration-100 text-xs">
-              <button
-                onClick={() => {
-                  onToggleMenu(host.id);
-                  onConnect(host);
-                }}
-                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-[var(--text-primary)] hover:bg-[var(--primary)] hover:text-[var(--on-primary)] transition cursor-pointer"
-              >
-                <Terminal size={13} />
-                <span>{t("hosts.connectSsh")}</span>
-              </button>
-
-              <button
-                onClick={(e) => {
-                  onToggleMenu(host.id);
-                  onSftp(e, host);
-                }}
-                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-[var(--text-primary)] hover:bg-[var(--surface-high)] transition cursor-pointer"
-              >
-                <FolderOpen size={13} />
-                <span>{t("hosts.sftpFiles")}</span>
-              </button>
-
-              <button
-                onClick={() => {
-                  onToggleMenu(host.id);
-                  onTunnels();
-                }}
-                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-[var(--text-primary)] hover:bg-[var(--surface-high)] transition cursor-pointer"
-              >
-                <Waypoints size={13} />
-                <span>{t("hosts.tunnels")}</span>
-              </button>
-
-              <div className="my-1 border-t border-[var(--border)]" />
-
-              <button
-                onClick={() => {
-                  onToggleMenu(host.id);
-                  onDuplicate(host);
-                }}
-                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-[var(--text-primary)] hover:bg-[var(--surface-high)] transition cursor-pointer"
-              >
-                <CopyPlus size={13} />
-                <span>{t("common.duplicate")}</span>
-              </button>
-
-              <button
-                onClick={() => {
-                  onToggleMenu(host.id);
-                  onEdit(host);
-                }}
-                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-[var(--text-primary)] hover:bg-[var(--surface-high)] transition cursor-pointer"
-              >
-                <Pencil size={13} />
-                <span>{t("hosts.editHost")}</span>
-              </button>
-
-              <div className="my-1 border-t border-[var(--border)]" />
-
-              <button
-                onClick={(e) => {
-                  onToggleMenu(host.id);
-                  onDelete(e, host);
-                }}
-                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-[var(--danger)] hover:bg-[var(--danger)]/20 transition"
-              >
-                <Trash2 size={13} />
-                <span>{t("common.delete")}</span>
-              </button>
-            </div>
-          )}
-        </div>
       </div>
     </div>
   );

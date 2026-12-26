@@ -14,7 +14,7 @@ import {
   ArrowLeft,
   ChevronRight,
   Search,
-  MoreVertical,
+  Monitor,
   Copy,
   CopyPlus,
   Columns2,
@@ -35,6 +35,7 @@ import { Host, Folder } from "../../lib/api";
 import { buildFolderTree, countHostsRecursive } from "../../lib/folderTree";
 import { DistroBadge } from "./DistroBadge";
 import { HostListRow } from "./HostListRow";
+import { availableRemoteServices } from "../../lib/remoteServices";
 
 // Ping interval: 60s is gentle on router & network, battery-friendly on laptops
 const PING_INTERVAL_MS = 60000;
@@ -107,7 +108,6 @@ export function HostList({ active = true, onOpenTerminal, onOpenSftp, onOpenTunn
 
   const [selectedTag, setSelectedTag] = useState<string>("All");
   const [selectedFolderId, setSelectedFolderId] = useState<string | null>(null);
-  const [activeMenuHostId, setActiveMenuHostId] = useState<string | null>(null);
   const [contextMenu, setContextMenu] = useState<{
     x: number;
     y: number;
@@ -116,10 +116,10 @@ export function HostList({ active = true, onOpenTerminal, onOpenSftp, onOpenTunn
     folder?: Folder;
   } | null>(null);
 
-  const remotePorts = useHostStore(s => s.remotePorts);
-  const remoteProtocols = useHostStore(s => s.remoteProtocols);
+  const remoteResults = useHostStore(s => contextMenu?.host ? s.remoteProtocols[contextMenu.host.id] : undefined);
   const probeHost = useHostStore(s => s.probeHost);
   const [copyToast, setCopyToast] = useState<string | null>(null);
+  const remoteActions=contextMenu?.host?availableRemoteServices(contextMenu.host.remote_desktop,remoteResults).filter(service=>service.protocol==="rdp"?!!onOpenRdp:!!onOpenVnc):[];
 
   const showCopyToast = useCallback((msg: string) => {
     setCopyToast(msg);
@@ -379,13 +379,8 @@ export function HostList({ active = true, onOpenTerminal, onOpenSftp, onOpenTunn
     </div>
   );
 
-  const handleToggleMenu = useCallback((hostId: string) => {
-    setActiveMenuHostId((prev) => (prev === hostId ? null : hostId));
-  }, []);
-
   return (
     <div
-      onClick={() => setActiveMenuHostId(null)}
       onContextMenu={handleBackgroundContextMenu}
       className="flex h-full w-full flex-col overflow-y-auto bg-[var(--canvas)] p-5 select-none"
     >
@@ -632,14 +627,7 @@ export function HostList({ active = true, onOpenTerminal, onOpenSftp, onOpenTunn
                   isConnecting={tabs.some((t) => t.hostId === host.id && t.connecting)}
                   isOnline={statusByHostId[host.id]?.online ?? true}
                   latencyMs={statusByHostId[host.id]?.latencyMs}
-                  isMenuOpen={activeMenuHostId === host.id}
                   onConnect={handleConnect}
-                  onToggleMenu={handleToggleMenu}
-                  onSftp={handleSftpClick}
-                  onTunnels={onOpenTunnels}
-                  onEdit={openEditModal}
-                  onDuplicate={openDuplicateModal}
-                  onDelete={handleDelete}
                   onContextMenu={handleHostContextMenu}
                 />
               ))}
@@ -663,14 +651,8 @@ export function HostList({ active = true, onOpenTerminal, onOpenSftp, onOpenTunn
                   isConnecting={tabs.some((t) => t.hostId === host.id && t.connecting)}
                   isOnline={statusByHostId[host.id]?.online ?? true}
                   latencyMs={statusByHostId[host.id]?.latencyMs}
-                  isMenuOpen={activeMenuHostId === host.id}
                   onConnect={handleConnect}
-                  onToggleMenu={handleToggleMenu}
                   onSftp={handleSftpClick}
-                  onTunnels={onOpenTunnels}
-                  onEdit={openEditModal}
-                  onDuplicate={openDuplicateModal}
-                  onDelete={handleDelete}
                   onContextMenu={handleHostContextMenu}
                 />
               ))}
@@ -734,14 +716,7 @@ export function HostList({ active = true, onOpenTerminal, onOpenSftp, onOpenTunn
                     isConnecting={tabs.some((t) => t.hostId === host.id && t.connecting)}
                     isOnline={statusByHostId[host.id]?.online ?? true}
                     latencyMs={statusByHostId[host.id]?.latencyMs}
-                    isMenuOpen={activeMenuHostId === host.id}
                     onConnect={handleConnect}
-                    onToggleMenu={handleToggleMenu}
-                    onSftp={handleSftpClick}
-                    onTunnels={onOpenTunnels}
-                    onEdit={openEditModal}
-                    onDuplicate={openDuplicateModal}
-                    onDelete={handleDelete}
                     onContextMenu={handleHostContextMenu}
                   />
                 ))}
@@ -765,14 +740,8 @@ export function HostList({ active = true, onOpenTerminal, onOpenSftp, onOpenTunn
                     isConnecting={tabs.some((t) => t.hostId === host.id && t.connecting)}
                     isOnline={statusByHostId[host.id]?.online ?? true}
                     latencyMs={statusByHostId[host.id]?.latencyMs}
-                    isMenuOpen={activeMenuHostId === host.id}
                     onConnect={handleConnect}
-                    onToggleMenu={handleToggleMenu}
                     onSftp={handleSftpClick}
-                    onTunnels={onOpenTunnels}
-                    onEdit={openEditModal}
-                    onDuplicate={openDuplicateModal}
-                    onDelete={handleDelete}
                     onContextMenu={handleHostContextMenu}
                   />
                 ))}
@@ -792,30 +761,6 @@ export function HostList({ active = true, onOpenTerminal, onOpenSftp, onOpenTunn
         >
           {contextMenu.type === "host" && contextMenu.host ? (
             <>
-              <div className="px-2.5 py-1 text-[10px] text-[var(--text-muted)]">
-                {t("hosts.remote.serviceDiscovery")}
-              </div>
-              <div className="flex flex-wrap gap-1 px-2.5 py-1">
-                {([["SSH", contextMenu.host.port || 22], ["RDP", contextMenu.host.remote_desktop?.rdp?.port ?? 3389], ["RDP", (contextMenu.host.remote_desktop?.rdp?.port === 3390 ? 3389 : 3390)], ["VNC", contextMenu.host.remote_desktop?.vnc?.port ?? 5900], ["HTTP", 80], ["HTTPS", 443]] as const).map(([label, port]) => {
-                  const status = remotePorts[contextMenu.host!.id]?.[port];
-                  const desktop = label === "RDP" || label === "VNC";
-                  const verified = remoteProtocols[contextMenu.host!.id]?.[port];
-                  return <span key={label + port} title={desktop ? (verified === true ? "Protocol detected" : status === true ? "TCP open; protocol not confirmed" : "Endpoint not reachable or unchecked") : "TCP reachability only"} className="flex items-center gap-1 rounded border border-[var(--border)] px-1">
-                    <span className={`h-1.5 w-1.5 rounded-full ${status === undefined ? "bg-gray-400" : !status ? "bg-rose-500" : desktop && verified !== true ? "bg-amber-400" : "bg-emerald-400"}`} />
-                    {label}:{port}
-                  </span>;
-                })}
-              </div>
-              <button onClick={() => void probeHost(contextMenu.host!, true)} className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 hover:bg-[var(--surface-container)] cursor-pointer">
-                <RefreshCw size={13} /> {t("hosts.remote.refreshStatus")}
-              </button>
-              <div className="my-1 h-px bg-[var(--border)]" />
-              <button onClick={() => { onOpenVnc?.(contextMenu.host!.address, contextMenu.host!.remote_desktop?.vnc?.port ?? 5900, contextMenu.host!.id); setContextMenu(null); }} className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 hover:bg-[var(--surface-container)]">
-                {t("hosts.remote.connectVnc")} · {contextMenu.host!.remote_desktop?.vnc?.port ?? 5900}
-              </button>
-              {onOpenRdp && [...new Set([contextMenu.host!.remote_desktop?.rdp?.port ?? 3389, 3389, 3390])].map(port => <button key={port} onClick={() => { onOpenRdp(contextMenu.host!.address, port, contextMenu.host!.id); setContextMenu(null); }} className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 hover:bg-[var(--surface-container)]">
-                {t("hosts.remote.connectRdp")} · {port}
-              </button>)}
               {/* Connect SSH (New Tab) */}
               <button
                 onClick={() => {
@@ -945,6 +890,19 @@ export function HostList({ active = true, onOpenTerminal, onOpenSftp, onOpenTunn
                 <Trash2 size={13} />
                 <span>{t("hosts.deleteHost")}</span>
               </button>
+              {remoteActions.length>0 && <>
+                <div className="my-1 h-px bg-[var(--border)]" />
+                {remoteActions.map(service => <button key={service.protocol+":"+service.port}
+                  onClick={() => {
+                    const host=contextMenu.host!;
+                    (service.protocol==="rdp"?onOpenRdp:onOpenVnc)?.(host.address,service.port,host.id);
+                    setContextMenu(null);
+                  }}
+                  className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 hover:bg-[var(--surface-container)] cursor-pointer">
+                  <Monitor size={13} />
+                  <span>{t(service.protocol==="rdp"?"hosts.remote.connectRdp":"hosts.remote.connectVnc")} · {service.port}</span>
+                </button>)}
+              </>}
             </>
           ) : contextMenu.type === "folder" && contextMenu.folder ? (
             <>
@@ -1130,14 +1088,7 @@ interface HostCardProps {
   isConnecting?: boolean;
   isOnline: boolean;
   latencyMs?: number | null;
-  isMenuOpen: boolean;
   onConnect: (host: Host) => void;
-  onToggleMenu: (hostId: string) => void;
-  onSftp: (e: React.MouseEvent, host: Host) => void;
-  onTunnels: () => void;
-  onEdit: (host: Host) => void;
-  onDuplicate: (host: Host) => void;
-  onDelete: (e: React.MouseEvent, host: Host) => void;
   onContextMenu?: (e: React.MouseEvent, host: Host) => void;
 }
 
@@ -1146,14 +1097,7 @@ const HostCard = memo(function HostCard({
   isConnecting,
   isOnline,
   latencyMs,
-  isMenuOpen,
   onConnect,
-  onToggleMenu,
-  onSftp,
-  onTunnels,
-  onEdit,
-  onDuplicate,
-  onDelete,
   onContextMenu,
 }: HostCardProps) {
   const { t } = useTranslation();
@@ -1221,91 +1165,6 @@ const HostCard = memo(function HostCard({
         </div>
       </div>
 
-      {/* Right Area: Action Menu Button (3 dots) */}
-      <div className="relative shrink-0 ml-2" onClick={(e) => e.stopPropagation()}>
-        <button
-          onClick={() => onToggleMenu(host.id)}
-          title={t("hosts.options")}
-          className="flex h-7 w-7 items-center justify-center rounded-lg text-[var(--text-muted)] opacity-80 group-hover:opacity-100 focus-visible:opacity-100 hover:bg-[var(--surface-high)] hover:text-white transition cursor-pointer"
-        >
-          <MoreVertical size={14} />
-        </button>
-
-        {/* Dropdown Menu */}
-        {isMenuOpen && (
-          <div className="absolute right-0 top-8 z-30 w-40 rounded-xl border border-[var(--border)] bg-[var(--surface-low)] p-1.5 shadow-2xl animate-in fade-in zoom-in-95 duration-100 text-xs">
-            <button
-              onClick={() => {
-                onToggleMenu(host.id);
-                onConnect(host);
-              }}
-              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-[var(--text-primary)] hover:bg-[var(--primary)] hover:text-[var(--on-primary)] transition cursor-pointer"
-            >
-              <Terminal size={13} />
-              <span>{t("hosts.connectSsh")}</span>
-            </button>
-
-            <button
-              onClick={(e) => {
-                onToggleMenu(host.id);
-                onSftp(e, host);
-              }}
-              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-[var(--text-primary)] hover:bg-[var(--surface-high)] transition cursor-pointer"
-            >
-              <FolderOpen size={13} />
-              <span>{t("hosts.sftpFiles")}</span>
-            </button>
-
-            <button
-              onClick={() => {
-                onToggleMenu(host.id);
-                onTunnels();
-              }}
-              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-[var(--text-primary)] hover:bg-[var(--surface-high)] transition cursor-pointer"
-            >
-              <Waypoints size={13} />
-              <span>{t("hosts.tunnels")}</span>
-            </button>
-
-            <div className="my-1 border-t border-[var(--border)]" />
-
-            <button
-              onClick={() => {
-                onToggleMenu(host.id);
-                onDuplicate(host);
-              }}
-              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-[var(--text-primary)] hover:bg-[var(--surface-high)] transition cursor-pointer"
-            >
-              <CopyPlus size={13} />
-              <span>{t("common.duplicate")}</span>
-            </button>
-
-            <button
-              onClick={() => {
-                onToggleMenu(host.id);
-                onEdit(host);
-              }}
-              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-[var(--text-primary)] hover:bg-[var(--surface-high)] transition cursor-pointer"
-            >
-              <Pencil size={13} />
-              <span>{t("hosts.editHost")}</span>
-            </button>
-
-            <div className="my-1 border-t border-[var(--border)]" />
-
-            <button
-              onClick={(e) => {
-                onToggleMenu(host.id);
-                onDelete(e, host);
-              }}
-              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-[var(--danger)] hover:bg-[var(--danger)]/20 transition cursor-pointer"
-            >
-              <Trash2 size={13} />
-              <span>{t("common.delete")}</span>
-            </button>
-          </div>
-        )}
-      </div>
     </div>
   );
 });
