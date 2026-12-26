@@ -49,6 +49,34 @@ jobs:
           key: gradle-android-${{ runner.os }}-${{ hashFiles('bun.lock', 'src-tauri/tauri.conf.json') }}
           restore-keys: |
             gradle-android-${{ runner.os }}-
+      - name: Configure Maven Central mirror
+        run: |
+          mkdir -p "$HOME/.gradle/init.d"
+          cat > "$HOME/.gradle/init.d/termsh-central-mirror.gradle" <<'GRADLE'
+          // Google's public Maven Central mirror serves the same Central artifacts.
+          // Configure before plugin resolution, including Gradle's buildSrc build.
+          gradle.beforeSettings { settings ->
+              settings.pluginManagement.repositories {
+                  maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2/") }
+                  google()
+                  gradlePluginPortal()
+              }
+              settings.dependencyResolutionManagement.repositories {
+                  maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2/") }
+              }
+          }
+          gradle.allprojects {
+              buildscript.repositories {
+                  maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2/") }
+              }
+              repositories.whenObjectAdded { repo ->
+                  if (repo instanceof org.gradle.api.artifacts.repositories.MavenArtifactRepository &&
+                      repo.url.host == "repo.maven.apache.org") {
+                      repo.url = uri("https://maven-central.storage-download.googleapis.com/maven2/")
+                  }
+              }
+          }
+          GRADLE
       - name: Install frontend dependencies
         run: bun install --frozen-lockfile
       - name: Initialize Android Gradle project
