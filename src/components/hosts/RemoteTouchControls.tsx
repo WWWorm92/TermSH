@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
-  ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Keyboard, Mouse, Plus, Minus,
+  ArrowDown, ArrowUp, Keyboard, Mouse, Plus, Minus,
   RotateCcw, SlidersHorizontal, X, Maximize2, Minimize2, Power, MousePointer2,
 } from "lucide-react";
 
