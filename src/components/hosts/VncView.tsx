@@ -143,7 +143,7 @@ export function VncView({ address, port, hostId, active = true, fullscreen, onTo
       </form>}
       <button className={toolbarButton} onClick={onToggleFullscreen}>{t(fullscreen ? "hosts.remote.exitFullscreen" : "hosts.remote.fullscreen")}</button>
       <button className={toolbarButton} onClick={onClose}>{t("hosts.remote.close")}</button>
-    </div>
+    </div>}
     {connected && touchRemote() && <RemoteTouchControls drag={drag} setDrag={setDrag} zoom={touch.zoom} zoomBy={touch.zoomBy} resetZoom={touch.reset} text={value=>{for(const char of value){const k=keysym(char);if(k){send(keyEvent(k,true));send(keyEvent(k,false));}}}} specialKey={key=>{const k=keysym(key);if(k){send(keyEvent(k,true));send(keyEvent(k,false));}}} scroll={up=>{flushMove();const {x,y,mask}=lastPointer.current;send(pointerEvent(x,y,mask|(up?8:16)));send(pointerEvent(x,y,mask));}} leftClick={()=>clickMouseButton(1)} rightClick={()=>clickMouseButton(4)} fullscreen={!!fullscreen} onToggleFullscreen={onToggleFullscreen} onClose={onClose} status={displayStatus} onKeyboardOpenChange={setKeyboardOpen}/>}
     <div className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden bg-black" style={{visibility:connected?"visible":"hidden"}}>
       <canvas ref={canvas} tabIndex={0} className="block h-full w-full object-contain outline-none" style={touch.style}
