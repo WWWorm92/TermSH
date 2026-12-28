@@ -3,7 +3,13 @@ name: TermSH Android
 on:
   push:
     branches: [main]
-    paths: ['src-tauri/tauri.conf.json']
+    paths:
+      - 'src-tauri/tauri.conf.json'
+      - 'src/components/hosts/**'
+      - 'src/hooks/useRemoteTouch.ts'
+      - 'src/lib/remoteViewport.ts'
+      - 'src/i18n/locales/**'
+      - '.github/workflows/termsh-android.yml'
   pull_request:
     branches: [main]
   workflow_dispatch:
