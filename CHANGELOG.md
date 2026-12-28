@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.10.23] - 2026-12-28
+
+- Improve RDP TLS 1.2 interoperability and explicit handshake completion while retaining certificate verification and NLA.
+
 ## [0.10.22] - 2026-12-26
 
 - Android RDP and VNC: pinch-to-zoom up to 5×, two-finger panning, zoom controls and accurate remote pointer coordinates.
