@@ -4,7 +4,12 @@ on:
   push:
     tags: ['v*']
     branches: [main]
-    paths: ['src-tauri/tauri.conf.json']
+    paths:
+      - 'src-tauri/tauri.conf.json'
+      - 'rdp-engine/Cargo.toml'
+      - 'rdp-engine/Cargo.lock'
+      - 'rdp-engine/src/**'
+      - '.github/workflows/termsh-release.yml'
 permissions:
   contents: write
 concurrency:
@@ -82,6 +87,16 @@ jobs:
       - run: bun run tauri icon public/termsh.svg
       - name: Validate keys and configure signed updates
         run: bun scripts/configure-updater.mjs
+      - name: Set up Strawberry Perl for vendored OpenSSL
+        if: runner.os == 'Windows'
+        uses: shogo82148/actions-setup-perl@v1
+        with:
+          distribution: strawberry
+          perl-version: '5.40'
+      - name: Verify Perl modules required by OpenSSL
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: perl -MLocale::Maketext::Simple -e "print \"Perl OpenSSL prerequisites OK\\n\""
       - name: Test RDP engine before publication
         run: cargo test --manifest-path rdp-engine/Cargo.toml
       - name: Build RDP sidecar
