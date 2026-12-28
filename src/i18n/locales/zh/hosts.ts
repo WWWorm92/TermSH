@@ -7,6 +7,7 @@ export const hostsZh: typeof hostsEn = {
     zoomOut: "缩小",
     resetZoom: "重置缩放",
     keyboard: "键盘",
+    moreControls: "更多按键和滚动",
     rightClick: "右键",
     leftClick: "左键",
     scrollUp: "向上滚动",
