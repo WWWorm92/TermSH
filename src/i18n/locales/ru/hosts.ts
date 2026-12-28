@@ -5,6 +5,7 @@ export const hostsRu = {
     zoomOut: "Отдалить",
     resetZoom: "Сбросить масштаб",
     keyboard: "Клавиатура",
+    moreControls: "Дополнительные клавиши и прокрутка",
     rightClick: "Правая кнопка",
     leftClick: "Левая кнопка",
     scrollUp: "Прокрутка вверх",
