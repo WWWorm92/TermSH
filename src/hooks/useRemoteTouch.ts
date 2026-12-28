@@ -47,10 +47,11 @@ export function useRemoteTouch(options:Options) {
   }
   function emitMove(point:Point,force=false){
     const c=canvas.current;if(!c)return;
+    const fingerInside=canvasPoint(c,point.x,point.y).inside;
     const rect=c.getBoundingClientRect();
     const cursorPoint=offsetTouchPoint(point,rect,c.width,c.height);
     const p=canvasPoint(c,cursorPoint.x,cursorPoint.y);
-    if(p.inside||force){last.current=p;callbacks.current.move(p);if(p.inside)showCursor(cursorPoint);else hideCursor();}
+    if((fingerInside&&p.inside)||force){last.current=p;callbacks.current.move(p);if(p.inside)showCursor(cursorPoint);else hideCursor();}
     else hideCursor();
     return p;
   }
