@@ -58,7 +58,7 @@ export function RemoteTouchControls({
   const runAction=(action?:()=>void)=>{action?.();setOpen(false);};
   return <div className="pointer-events-none absolute inset-0 z-40">
     {open && <div className="pointer-events-auto absolute inset-0 bg-black/10" onPointerDown={e=>{if(e.target===e.currentTarget)setOpen(false);}}/>}
-    {open && <section className="pointer-events-auto absolute bottom-[calc(5rem+env(safe-area-inset-bottom))] right-3 flex max-h-[min(72dvh,560px)] w-[min(360px,calc(100vw-1.5rem))] flex-col overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--surface)] shadow-2xl backdrop-blur-xl">
+    {open && <section className="pointer-events-auto absolute bottom-[calc(5rem_+_env(safe-area-inset-bottom))] right-3 flex max-h-[min(72dvh,560px)] w-[min(360px,calc(100vw_-_1.5rem))] flex-col overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--surface)] shadow-2xl backdrop-blur-xl">
       <header className="flex shrink-0 items-center justify-between border-b border-[var(--border)] px-3 py-2.5">
         <div className="min-w-0">
           <div className="text-sm font-semibold text-[var(--text-primary)]">{t("hosts.remote.controlPanel")}</div>
