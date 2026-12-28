@@ -53,7 +53,7 @@ export function useRemoteTouch(options:Options) {
     const p=canvasPoint(c,cursorPoint.x,cursorPoint.y);
     if((fingerInside&&p.inside)||force){last.current=p;callbacks.current.move(p);if(p.inside)showCursor(cursorPoint);else hideCursor();}
     else hideCursor();
-    return p;
+    return {...p,inside:fingerInside&&p.inside};
   }
   function beginPinch(){
     clearTimer();
