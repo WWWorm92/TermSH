@@ -5,6 +5,7 @@ export const hostsEn = {
     zoomOut: "Zoom out",
     resetZoom: "Reset zoom",
     keyboard: "Keyboard",
+    moreControls: "More keys and scrolling",
     rightClick: "Right click",
     leftClick: "Left click",
     scrollUp: "Scroll up",
