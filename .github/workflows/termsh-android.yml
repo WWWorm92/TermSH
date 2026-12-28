@@ -194,8 +194,11 @@ jobs:
           version="$(jq -er '.version' src-tauri/tauri.conf.json)"
           [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
           tag="android-v$version"
+          notes="Signed ARM64 Android APK with native RDP and VNC remote desktop.\n\nMobile improvements: floating fullscreen controls, touch cursor offset, keyboard and mouse shortcuts, zoom, scrolling, and fullscreen actions."
           if gh release view "$tag" >/dev/null 2>&1; then
-            echo "Android version $version is already published; increment version to publish a new update."
-            exit 0
+            echo "Release $tag already exists; uploading/replacing the APK and publishing it."
+            gh release upload "$tag" release/TermSH-Android-arm64.apk --clobber
+            gh release edit "$tag" --title "TermSH Android $version" --notes "$notes" --draft=false --prerelease --latest=false
+          else
+            gh release create "$tag" release/TermSH-Android-arm64.apk --target "$GITHUB_SHA" --title "TermSH Android $version" --notes "$notes" --prerelease --latest=false
           fi
-          gh release create "$tag" release/TermSH-Android-arm64.apk --target "$GITHUB_SHA" --title "TermSH Android $version" --notes "Signed ARM64 Android APK with native RDP and VNC remote desktop." --prerelease --latest=false
