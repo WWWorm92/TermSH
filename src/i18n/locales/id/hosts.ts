@@ -7,6 +7,7 @@ export const hostsId: typeof hostsEn = {
     zoomOut: "Perkecil",
     resetZoom: "Atur ulang zoom",
     keyboard: "Papan ketik",
+    moreControls: "Tombol lainnya dan gulir",
     rightClick: "Klik kanan",
     leftClick: "Klik kiri",
     scrollUp: "Gulir ke atas",
