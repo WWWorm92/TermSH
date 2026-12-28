@@ -126,7 +126,7 @@ export function RdpView({address, port, hostId, active = true, fullscreen, onTog
         if (!frame) return;
         const c = canvas.current;
         if (c.width !== frame.width) c.width = frame.width;
-        if (c.height !== frame.height) c.height = frame.height;
+        if (c.height !== frame.height) c.height = frame.height;\n        if (frameSequence.current === 0) pointer.current = {x:Math.floor(frame.width/2),y:Math.floor(frame.height/2)};
         c.getContext("2d")?.putImageData(new ImageData(frame.pixels,frame.width,frame.height),0,0);
         frameSequence.current = frame.sequence;
       }).catch(() => {
