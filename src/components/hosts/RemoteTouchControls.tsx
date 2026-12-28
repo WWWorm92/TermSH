@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Keyboard, MoreHorizontal, Mouse, Plus, Minus, RotateCcw } from "lucide-react";
 
@@ -13,9 +13,10 @@ type Props = {
   specialKey:(key:string)=>void;
   scroll:(up:boolean)=>void;
   rightClick?:()=>void;
+  onKeyboardOpenChange?:(open:boolean)=>void;
 };
 
-export function RemoteTouchControls({drag,setDrag,zoom,zoomBy,resetZoom,text,specialKey,scroll,rightClick}:Props) {
+export function RemoteTouchControls({drag,setDrag,zoom,zoomBy,resetZoom,text,specialKey,scroll,rightClick,onKeyboardOpenChange}:Props) {
   const {t}=useTranslation();
   const input=useRef<HTMLInputElement>(null);
   const composing=useRef(false);
@@ -33,6 +34,7 @@ export function RemoteTouchControls({drag,setDrag,zoom,zoomBy,resetZoom,text,spe
   const button="inline-flex min-h-11 shrink-0 items-center justify-center gap-1.5 rounded-xl border px-3 text-xs font-medium active:scale-[0.97] transition-transform";
   const neutral=button+" border-[var(--border)] bg-[var(--surface-container)] text-[var(--text-primary)]";
   const active=button+" border-[var(--primary)] bg-[var(--primary)]/15 text-[var(--primary)]";
+  useEffect(()=>{onKeyboardOpenChange?.(keyboardOpen);},[keyboardOpen,onKeyboardOpenChange]);
   const toggleKeyboard=()=>{
     const field=input.current;
     if(!field)return;
