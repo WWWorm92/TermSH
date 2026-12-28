@@ -98,7 +98,7 @@ jobs:
       - name: Verify Perl modules required by OpenSSL
         if: runner.os == 'Windows'
         shell: pwsh
-        run: perl -MLocale::Maketext::Simple -e "print \"Perl OpenSSL prerequisites OK\\n\""
+        run: perl -MLocale::Maketext::Simple -e "exit 0"
       - name: Test RDP engine before publication
         run: cargo test --manifest-path rdp-engine/Cargo.toml
       - name: Build RDP sidecar
