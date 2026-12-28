@@ -1,6 +1,7 @@
-import { useState, useMemo } from "react";
+import { useState, useMemo, type ReactNode } from "react";
 import {
   Server,
+  Monitor,
   Plug,
   ShieldCheck,
   KeyRound,
@@ -26,6 +27,11 @@ export interface ConnectionLog {
 
 interface ConnectionProgressProps {
   sessionId: string;
+  protocol?: "SSH" | "RDP";
+  endpoint?: { address: string; port: number };
+  waiting?: boolean;
+  children?: ReactNode;
+  onEditLogin?: () => void;
   host?: Host | null;
   logs: ConnectionLog[];
   currentStep: number; // 1 to 5 (5 is ready)
@@ -36,6 +42,7 @@ interface ConnectionProgressProps {
 
 export function ConnectionProgress({
   host,
+  protocol = "SSH", endpoint, waiting = false, children, onEditLogin,
   logs,
   currentStep,
   error,
@@ -92,7 +99,8 @@ export function ConnectionProgress({
   // Step 4: 92% (opening pty/shell)
   // Step 5: 100% (ready)
   const progressPercent = useMemo(() => {
-    if (isFailed) return 50;
+    if (waiting) return 0;
+    if (isFailed) return protocol === "RDP" ? [0,15,45,75,92,100][currentStep] ?? 15 : 50;
     switch (currentStep) {
       case 1:
         return 15;
@@ -107,13 +115,13 @@ export function ConnectionProgress({
       default:
         return 15;
     }
-  }, [currentStep, isFailed]);
+  }, [currentStep, isFailed, waiting, protocol]);
 
   const stages = [
     { step: 1, label: t("terminal.progress.stages.socket"), icon: Plug },
-    { step: 2, label: t("terminal.progress.stages.hostKey"), icon: ShieldCheck },
+    { step: 2, label: protocol === "RDP" ? "TLS" : t("terminal.progress.stages.hostKey"), icon: ShieldCheck },
     { step: 3, label: t("terminal.progress.stages.auth"), icon: KeyRound },
-    { step: 4, label: t("terminal.progress.stages.shell"), icon: TerminalIcon },
+    { step: 4, label: protocol === "RDP" ? "RDP" : t("terminal.progress.stages.shell"), icon: protocol === "RDP" ? Monitor : TerminalIcon },
   ];
 
   return (
@@ -133,7 +141,7 @@ export function ConnectionProgress({
             {/* OS / Server Badge */}
             <div
               className={`flex h-9 w-9 sm:h-12 sm:w-12 shrink-0 items-center justify-center rounded-2xl shadow-lg transition-transform duration-300 ${
-                osType === "debian"
+                protocol === "RDP" ? "bg-[var(--primary)]/20 text-[var(--primary)] border border-[var(--primary)]/30" : osType === "debian"
                   ? "bg-[#d70a53] text-white shadow-[#d70a53]/20"
                   : osType === "ubuntu"
                   ? "bg-[#e95420] text-white shadow-[#e95420]/20"
@@ -142,7 +150,7 @@ export function ConnectionProgress({
                   : "bg-[var(--primary)]/20 text-[var(--primary)] border border-[var(--primary)]/30"
               }`}
             >
-              {osType === "debian" ? (
+              {protocol === "RDP" ? <Monitor size={24} /> : osType === "debian" ? (
                 // Debian swirl glyph
                 <svg viewBox="0 0 100 100" className="h-5 w-5 sm:h-7 sm:w-7 fill-current">
                   <path d="M50 15c-18 0-33 13-35 31-2 15 6 29 20 35 15 6 32 1 40-12 9-14 4-33-9-42-12-8-29-5-38 6-7 9-5 22 4 29 8 5 18 3 24-4 4-5 3-12-2-16-4-3-10-2-13 2" fill="none" stroke="currentColor" strokeWidth="8" strokeLinecap="round" />
@@ -155,10 +163,10 @@ export function ConnectionProgress({
             {/* Host Name & Address */}
             <div className="min-w-0">
               <h2 className="truncate text-base font-semibold text-white">
-                {host?.label || "Remote Server"}
+                {host?.label || endpoint?.address || "Remote Server"}
               </h2>
               <p className="truncate font-mono text-xs text-[var(--text-muted)]">
-                SSH {host?.address || "server"}:{host?.port || 22}
+                {protocol} {endpoint?.address || host?.address || "server"}:{endpoint?.port || host?.port || 22}
               </p>
             </div>
           </div>
@@ -191,7 +199,7 @@ export function ConnectionProgress({
             {stages.map((st) => {
               const Icon = st.icon;
               const isCompleted = currentStep > st.step || currentStep >= 5;
-              const isActive = currentStep === st.step && !isFailed;
+              const isActive = currentStep === st.step && !isFailed && !waiting;
               const isCurrentFailed = isFailed && (currentStep === st.step || (currentStep < st.step && st.step === 1));
 
               return (
@@ -242,7 +250,7 @@ export function ConnectionProgress({
 
         {/* Current status line with animated indicator */}
         <div className="flex items-center justify-center gap-2.5 min-h-[32px] px-3.5 py-1.5 rounded-xl bg-[#161b22]/70 border border-[#30363d]/60 text-center">
-          {!isFailed ? (
+          {waiting ? <Monitor size={13} className="shrink-0 text-[var(--text-muted)]" /> : !isFailed ? (
             <Loader2 size={13} className="animate-spin text-[#38bdf8] shrink-0" />
           ) : (
             <AlertCircle size={13} className="text-[var(--danger)] shrink-0" />
@@ -252,7 +260,7 @@ export function ConnectionProgress({
               isFailed ? "text-[var(--danger)] font-semibold" : "text-[var(--text-secondary)]"
             }`}
           >
-            {isFailed
+            {waiting ? t("hosts.remote.connect") : isFailed
               ? error
               : logs.length > 0
               ? logs[logs.length - 1].message
@@ -315,6 +323,8 @@ export function ConnectionProgress({
           </div>
         )}
 
+        {children}
+
         {/* Action Buttons on Failure */}
         {isFailed && (
           <div className="flex flex-wrap items-center justify-center gap-2">
@@ -325,12 +335,12 @@ export function ConnectionProgress({
               <RotateCw size={13} /> {t("terminal.progress.retry")}
             </button>
 
-            {host && (
+            {(host || onEditLogin) && (
               <button
-                onClick={() => openEditModal(host)}
+                onClick={() => onEditLogin ? onEditLogin() : host && openEditModal(host)}
                 className="flex items-center gap-1.5 rounded-xl border border-[var(--border)] bg-[#21262d] px-4 py-2 text-xs font-medium text-white transition hover:bg-[#30363d] cursor-pointer"
               >
-                <Pencil size={13} /> {t("terminal.progress.editHost")}
+                <Pencil size={13} /> {t(onEditLogin ? "hosts.remote.editLogin" : "terminal.progress.editHost")}
               </button>
             )}
 
