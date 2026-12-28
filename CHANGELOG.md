@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.10.24] - 2026-12-28
+
+- RDP: OpenSSL TLS 1.2/1.3 transport with additional cipher suites, fresh TLS 1.2 retry, certificate verification before authentication, and TLS regression tests.
+- RDP: shared SSH-style connection progress screen, connection logs and saved-login reconnect actions.
+
 ## [0.10.23] - 2026-12-28
 
 - Improve RDP TLS 1.2 interoperability and explicit handshake completion while retaining certificate verification and NLA.
