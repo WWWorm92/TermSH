@@ -93,6 +93,8 @@ jobs:
         with:
           distribution: strawberry
           perl-version: '5.40'
+          install-modules-with: cpanm
+          install-modules: Locale::Maketext::Simple
       - name: Verify Perl modules required by OpenSSL
         if: runner.os == 'Windows'
         shell: pwsh
