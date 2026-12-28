@@ -115,7 +115,7 @@ export function RdpView({address, port, hostId, active = true, fullscreen, onTog
   },[active,connected]);
   async function connect(pin = fingerprint) {
     if (session.current) return;
-    pendingCert.current = false; setCandidate(""); setShowForm(false);
+    pendingCert.current = false; setCandidate(""); setShowForm(false); setManualForm(false);
     const id = crypto.randomUUID(); frameSequence.current=0; session.current = id; setBusy(true); setStatus("Connecting…");
     try {
       const secret = password || (hostId && profile?.credential_id && profile.username === username ? await api.getRemotePassword(hostId,"rdp",address,port,username) ?? "" : "");
@@ -137,7 +137,7 @@ export function RdpView({address, port, hostId, active = true, fullscreen, onTog
   const statusKey: Record<string,string> = {"Connected":"connected","Connecting…":"connecting","Disconnected":"disconnected","Certificate confirmation required":"certificateRequired","Certificate rejected":"certificateRejected","Connection failed":"connectionFailed"};
   const displayStatus=statusKey[status]?t("hosts.remote."+statusKey[status]):status;
   const toolbarButton="rounded-md border border-[var(--border)] bg-[var(--surface-container)] px-2.5 py-1 text-xs hover:bg-[var(--surface-high)]";
-  const canReconnect=showForm && autoEligible && status==="Disconnected" && !manualForm;
+  const canReconnect=showForm && autoEligible && !manualForm && !busy && !candidate;
   return <div className="flex h-full min-h-0 flex-col gap-2 p-2">
     <div className="flex flex-wrap items-center gap-2">
       <span>RDP · {address}:{port} · {displayStatus}</span>
