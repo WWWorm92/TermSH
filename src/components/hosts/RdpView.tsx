@@ -1,5 +1,5 @@
 import { ConnectionProgress, type ConnectionLog } from "../terminal/ConnectionProgress";
-import { MousePointer2 } from "lucide-react";
+import { MousePointer2, Maximize2, Minimize2, X } from "lucide-react";
 import { useRemoteTouch } from "../../hooks/useRemoteTouch";
 import { RemoteTouchControls, touchRemote } from "./RemoteTouchControls";
 import { useEffect, useRef, useState } from "react";
@@ -71,6 +71,7 @@ export function RdpView({address, port, hostId, active = true, fullscreen, onTog
     schedule();
   }
   function release() { pressed.current.clear(); send({kind:"release_all"}); }
+  function rightClick() { const p=pointer.current; send({kind:"button",x:p.x,y:p.y,button:2,down:true}); send({kind:"button",x:p.x,y:p.y,button:2,down:false}); }
   useEffect(() => { if (!active) { release(); canvas.current?.blur(); } else if (connected) canvas.current?.focus(); if(connected)send({kind:"rendering",enabled:active}); }, [active, connected, fullscreen]);
 
   useEffect(() => {
@@ -163,7 +164,7 @@ export function RdpView({address, port, hostId, active = true, fullscreen, onTog
       <button className="rounded-xl bg-[var(--primary)] px-4 py-2 text-sm font-semibold text-[var(--on-primary)] disabled:opacity-50" disabled={!ready}>{t("hosts.remote.connect")}</button>
     </form>}
     </ConnectionProgress>}
-    <div className="absolute inset-0 overflow-hidden bg-black" style={{visibility:connected?"visible":"hidden"}}>
+    <div className="absolute inset-0 flex items-center justify-center overflow-hidden bg-black" style={{visibility:connected?"visible":"hidden"}}>
       <canvas ref={canvas} tabIndex={0} className="block h-full w-full object-contain outline-none" style={touch.style}
         onContextMenu={e=>e.preventDefault()}
         onPointerDown={e=>{if(touch.onPointerDown(e))return;const p=canvasPoint(e.currentTarget,e.clientX,e.clientY);if(!p.inside||!e.isPrimary)return;e.preventDefault();e.currentTarget.focus();e.currentTarget.setPointerCapture(e.pointerId);pointer.current=p;send({kind:"button",x:p.x,y:p.y,button:e.button,down:true});}}
