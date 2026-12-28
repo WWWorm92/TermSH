@@ -48,18 +48,66 @@ impl rustls::client::danger::ServerCertVerifier for PinVerifier {
     }
 }
 
+fn tls_handshake(socket: TcpStream, host: &str, tls12_only: bool) -> Result<openssl::ssl::SslStream<TcpStream>> {
+    use openssl::ssl::{SslConnector, SslMethod, SslVerifyMode, SslVersion};
+    let mut tls = SslConnector::builder(SslMethod::tls_client())?;
+    tls.set_min_proto_version(Some(SslVersion::TLS1_2))?;
+    if tls12_only {
+        tls.set_max_proto_version(Some(SslVersion::TLS1_2))?;
+    }
+    tls.set_security_level(2);
+    tls.set_cipher_list("ECDHE+AESGCM:ECDHE+CHACHA20:ECDHE+AES:RSA+AESGCM:RSA+AES:!aNULL:!eNULL:!MD5:!3DES:!RC4:!PSK:!SRP:!DSS")?;
+    // The caller MUST verify the peer with verify_tls_peer before sending any
+    // application data. This permits explicit fingerprint confirmation for
+    // private/self-signed certificates on all platforms, including Android.
+    tls.set_verify(SslVerifyMode::NONE);
+    let mut tls = tls.build().configure()?;
+    tls.set_verify_hostname(false);
+    tls.connect(host, socket).map_err(|e| anyhow::anyhow!("OpenSSL RDP TLS handshake: {e}"))
+}
+
+fn verify_tls_peer(
+    stream: &openssl::ssl::SslStream<TcpStream>,
+    host: &str,
+    pin: Option<String>,
+    output: Arc<dyn Output>,
+) -> Result<Vec<u8>> {
+    let name = rustls::pki_types::ServerName::try_from(host.to_owned())?;
+    let roots = Arc::new(rustls::RootCertStore::from_iter(webpki_roots::TLS_SERVER_ROOTS.iter().cloned()));
+    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let standard = rustls::client::WebPkiServerVerifier::builder_with_provider(roots, provider.clone()).build()?;
+    let leaf = stream.ssl().peer_certificate().context("Missing server certificate")?.to_der()?;
+    let intermediates: Vec<_> = stream.ssl().peer_cert_chain().into_iter()
+        .flat_map(|chain| chain.iter())
+        .map(|cert| cert.to_der())
+        .collect::<Result<Vec<_>, _>>()?
+        .into_iter().filter(|der| der != &leaf)
+        .map(rustls::pki_types::CertificateDer::from).collect();
+    let verifier = PinVerifier { pin, standard, provider, output };
+    rustls::client::danger::ServerCertVerifier::verify_server_cert(
+        &verifier, &rustls::pki_types::CertificateDer::from(leaf.as_slice()),
+        &intermediates, &name, &[], rustls::pki_types::UnixTime::now(),
+    ).context("RDP server certificate verification")?;
+    let cert = x509_cert::Certificate::from_der(&leaf)?;
+    let key = cert.tbs_certificate.subject_public_key_info.subject_public_key.as_bytes().context("Invalid public key")?.to_vec();
+    Ok(key)
+}
+
 pub fn connect(req: Request, input_rx: std::sync::mpsc::Receiver<Vec<InputEvent>>, output: Arc<dyn Output>) -> Result<()> {
     anyhow::ensure!(req.port != 0 && !req.host.trim().is_empty(), "Invalid endpoint");
     output.control(serde_json::json!({"event":"progress","step":1,"message":"TCP connection and RDP negotiation"}));
     let addresses: Vec<_> = (req.host.as_str(), req.port).to_socket_addrs()?.collect();
+    let mut previous_tls_error = None;
+    let (stream, upgrade, mut connector) = loop {
+    let tls12_only = previous_tls_error.is_some();
     let tcp = addresses.iter().find_map(|addr| TcpStream::connect_timeout(addr, Duration::from_secs(10)).ok()).context("Unable to connect to any resolved RDP address")?;
     tcp.set_nodelay(true)?;
     tcp.set_read_timeout(Some(Duration::from_secs(15)))?;
     tcp.set_write_timeout(Some(Duration::from_secs(15)))?;
     let local = tcp.local_addr()?;
     let config = connector::Config {
-        credentials: connector::Credentials::UsernamePassword { username: req.username, password: req.password },
-        domain: req.domain, enable_tls: true, enable_credssp: true, enable_standard_rdp_security: false,
+        credentials: connector::Credentials::UsernamePassword { username: req.username.clone(), password: req.password.clone() },
+        domain: req.domain.clone(), enable_tls: true, enable_credssp: true, enable_standard_rdp_security: false,
         keyboard_type: KeyboardType::IBM_ENHANCED, keyboard_subtype: 0, keyboard_layout: 0,
         keyboard_functional_keys_count: 12, connection_type: ConnectionType::Lan, ime_file_name: String::new(), dig_product_id: String::new(),
         desktop_size: connector::DesktopSize { width: req.width.unwrap_or(1280).clamp(640, 3840), height: req.height.unwrap_or(720).clamp(480, 2160) },
@@ -81,44 +129,22 @@ pub fn connect(req: Request, input_rx: std::sync::mpsc::Receiver<Vec<InputEvent>
     let mut connector = connector::ClientConnector::new(config, local).with_static_channel(channels);
     let upgrade = ironrdp_blocking::connect_begin(&mut framed, &mut connector).context("RDP negotiation")?;
     output.control(serde_json::json!({"event":"progress","step":2,"message":"TLS handshake and certificate verification"}));
-    let roots = Arc::new(rustls::RootCertStore::from_iter(webpki_roots::TLS_SERVER_ROOTS.iter().cloned()));
-    let provider = Arc::new(rustls::crypto::ring::default_provider());
-    let standard = rustls::client::WebPkiServerVerifier::builder_with_provider(roots.clone(), provider.clone()).build()?;
+    match tls_handshake(framed.into_inner_no_leftover(), &req.host, tls12_only) {
+        Ok(stream) => break (stream, upgrade, connector),
+        Err(error) if !tls12_only => {
+            output.control(serde_json::json!({"event":"progress","step":2,"message":format!("{error:#}; retrying with TLS 1.2 only")}));
+            previous_tls_error = Some(error);
+        }
+        Err(error) => return Err(error).with_context(|| format!("TLS 1.2/1.3 attempt also failed: {:#}", previous_tls_error.as_ref().expect("previous TLS error"))),
+    }
+    };
     let pin = req.fingerprint.as_ref().filter(|p| !p.trim().is_empty()).map(|p| p.replace(':', "").trim().to_ascii_lowercase());
     if let Some(p) = &pin {
         anyhow::ensure!(p.len() == 64 && p.bytes().all(|b| b.is_ascii_hexdigit()), "Invalid SHA256 fingerprint");
     }
-    // OpenSSL offers additional TLS 1.2 suites used by older RDP servers.
-    // No application data or credentials are sent until the peer is verified.
-    use openssl::ssl::{SslConnector, SslMethod, SslVerifyMode, SslVersion};
-    let mut tls = SslConnector::builder(SslMethod::tls_client())?;
-    tls.set_min_proto_version(Some(SslVersion::TLS1_2))?;
-    tls.set_security_level(2);
-    tls.set_cipher_list("ECDHE+AESGCM:ECDHE+CHACHA20:ECDHE+AES:RSA+AESGCM:RSA+AES:!aNULL:!eNULL:!MD5:!3DES:!RC4:!PSK:!SRP:!DSS")?;
-    // The portable WebPKI/pinned-certificate policy below is the trust gate.
-    // OpenSSL still verifies the cryptographic proof of possession in TLS.
-    tls.set_verify(SslVerifyMode::NONE);
-    let mut tls = tls.build().configure()?;
-    tls.set_verify_hostname(false);
-    let name = rustls::pki_types::ServerName::try_from(req.host.clone())?;
-    let stream = tls.connect(&req.host, framed.into_inner_no_leftover())
-        .map_err(|e| anyhow::anyhow!("OpenSSL RDP TLS handshake: {e}"))?;
-    let leaf = stream.ssl().peer_certificate().context("Missing server certificate")?.to_der()?;
-    let intermediates: Vec<_> = stream.ssl().peer_cert_chain().into_iter()
-        .flat_map(|chain| chain.iter())
-        .map(|cert| cert.to_der())
-        .collect::<Result<Vec<_>, _>>()?
-        .into_iter().filter(|der| der != &leaf)
-        .map(rustls::pki_types::CertificateDer::from).collect();
-    let verifier = PinVerifier { pin, standard, provider, output: output.clone() };
-    rustls::client::danger::ServerCertVerifier::verify_server_cert(
-        &verifier, &rustls::pki_types::CertificateDer::from(leaf.as_slice()),
-        &intermediates, &name, &[], rustls::pki_types::UnixTime::now(),
-    ).context("RDP server certificate verification")?;
+    let key = verify_tls_peer(&stream, &req.host, pin, output.clone())?;
     let tls_version = stream.ssl().version_str().to_owned();
     let cipher = stream.ssl().current_cipher().map(|suite| suite.name().to_owned());
-    let cert = x509_cert::Certificate::from_der(&leaf)?;
-    let key = cert.tbs_certificate.subject_public_key_info.subject_public_key.as_bytes().context("Invalid public key")?.to_vec();
     output.control(serde_json::json!({"event":"progress","step":2,"message":format!("OpenSSL {} / {}", tls_version, cipher.as_deref().unwrap_or("unknown"))}));
     let upgraded = ironrdp_blocking::mark_as_upgraded(upgrade, &mut connector);
     let mut framed = ironrdp_blocking::Framed::new(stream);
