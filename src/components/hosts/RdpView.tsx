@@ -73,7 +73,8 @@ export function RdpView({address, port, hostId, active = true, fullscreen, onTog
     schedule();
   }
   function release() { pressed.current.clear(); send({kind:"release_all"}); }
-  function rightClick() { const p=pointer.current; send({kind:"button",x:p.x,y:p.y,button:2,down:true}); send({kind:"button",x:p.x,y:p.y,button:2,down:false}); }
+  function clickButton(button:0|2) { const p=pointer.current; send({kind:"button",x:p.x,y:p.y,button,down:true}); send({kind:"button",x:p.x,y:p.y,button,down:false}); }
+  function sendCtrlAltDel() { release(); for (const scan of [0x1d,0x38,0xe053]) send({kind:"key",scan,down:true}); for (const scan of [0xe053,0x38,0x1d]) send({kind:"key",scan,down:false}); canvas.current?.focus(); }
   useEffect(() => {
     const element = root.current;
     const viewport = window.visualViewport;
@@ -162,14 +163,14 @@ export function RdpView({address, port, hostId, active = true, fullscreen, onTog
   const waiting = !busy && !connected && !candidate && (manualForm || (!autoEligible && status === "Disconnected"));
   const error = !busy && !connected && !candidate && !waiting && status !== "Disconnected" ? displayStatus : null;
   const canReconnect=showForm && autoEligible && !manualForm && !busy && !candidate;
-  return <div ref={root} className="flex h-full min-h-0 flex-col gap-1 overflow-hidden p-1 sm:gap-2 sm:p-2">
-    <div className="flex min-h-9 shrink-0 items-center gap-1.5">
+  return <div ref={root} className="relative flex h-full min-h-0 flex-col gap-1 overflow-hidden p-1 sm:gap-2 sm:p-2">
+    {(!touchRemote() || !connected) && <div className="flex min-h-9 shrink-0 items-center gap-1.5">
       <span className="min-w-0 flex-1 truncate text-xs sm:text-sm">RDP · {address}:{port}{connected ? ` · ${displayStatus}` : ""}</span>
-      {connected && <button className={toolbarButton+" !min-h-9 !px-2"} onClick={() => { release(); for (const scan of [0x1d,0x38,0xe053]) send({kind:"key",scan,down:true}); for (const scan of [0xe053,0x38,0x1d]) send({kind:"key",scan,down:false}); canvas.current?.focus(); }} title="Ctrl+Alt+Del">CAD</button>}
+      {connected && <button className={toolbarButton+" !min-h-9 !px-2"} onClick={sendCtrlAltDel} title="Ctrl+Alt+Del">CAD</button>}
       <button className={toolbarButton+" !min-h-9 !px-2"} onClick={onToggleFullscreen} title={t(fullscreen ? "hosts.remote.exitFullscreen" : "hosts.remote.fullscreen")} aria-label={t(fullscreen ? "hosts.remote.exitFullscreen" : "hosts.remote.fullscreen")}>{fullscreen ? <Minimize2 size={16}/> : <Maximize2 size={16}/>}<span className="hidden sm:inline">{t(fullscreen ? "hosts.remote.exitFullscreen" : "hosts.remote.fullscreen")}</span></button>
       <button className={toolbarButton+" !min-h-9 !min-w-9 !px-2"} onClick={onClose} title={t("hosts.remote.close")} aria-label={t("hosts.remote.close")}><X size={17}/><span className="hidden sm:inline">{t("hosts.remote.close")}</span></button>
-    </div>
-    {connected && touchRemote() && <RemoteTouchControls drag={drag} setDrag={setDrag} zoom={touch.zoom} zoomBy={touch.zoomBy} resetZoom={touch.reset} text={value=>{for(const char of value){const codepoint=char.codePointAt(0)!;send({kind:"unicode",codepoint,down:true});send({kind:"unicode",codepoint,down:false});}}} specialKey={key=>{const down=rdpKey(key,key,true),up=rdpKey(key,key,false);if(down&&up){send(down);send(up);}}} scroll={up=>send({kind:"wheel",...pointer.current,units:up?120:-120,vertical:true})} rightClick={rightClick} onKeyboardOpenChange={setKeyboardOpen}/>}
+    </div>}
+    {connected && touchRemote() && <RemoteTouchControls drag={drag} setDrag={setDrag} zoom={touch.zoom} zoomBy={touch.zoomBy} resetZoom={touch.reset} text={value=>{for(const char of value){const codepoint=char.codePointAt(0)!;send({kind:"unicode",codepoint,down:true});send({kind:"unicode",codepoint,down:false});}}} specialKey={key=>{const down=rdpKey(key,key,true),up=rdpKey(key,key,false);if(down&&up){send(down);send(up);}}} scroll={up=>send({kind:"wheel",...pointer.current,units:up?120:-120,vertical:true})} leftClick={()=>clickButton(0)} rightClick={()=>clickButton(2)} fullscreen={!!fullscreen} onToggleFullscreen={onToggleFullscreen} onClose={onClose} sendCtrlAltDel={sendCtrlAltDel} status={displayStatus} onKeyboardOpenChange={setKeyboardOpen}/>}
     <div className="relative min-h-0 flex-1">
     {!connected && <ConnectionProgress sessionId={session.current ?? address} host={host} protocol="RDP" endpoint={{address,port}} logs={logs} currentStep={step} error={error} waiting={waiting || Boolean(candidate)} onRetry={()=>void connect()} onClose={onClose} onEditLogin={()=>{setManualForm(true);setShowForm(true);}}>
     {!busy && candidate && <div className="flex flex-col gap-2 rounded border p-3"><strong>{t(fingerprint ? "hosts.remote.certificateChanged" : "hosts.remote.certificateUnknown")}</strong><span>{t("hosts.remote.verifyFingerprint")}</span><code className="break-all">{candidate}</code><label><input type="checkbox" checked={remember} onChange={e=>setRemember(e.target.checked)}/> {t("hosts.remote.rememberCertificate")}</label><div className="flex gap-3"><button onClick={()=>{setCandidate("");setPassword("");pendingCert.current=false;setShowForm(true);setStatus("Certificate rejected");}}>{t("common.cancel")}</button><button onClick={()=>{const pin=candidate;if(remember)localStorage.setItem(trustKey,pin);else localStorage.removeItem(trustKey);setFingerprint(pin);void connect(pin);}}>{t("hosts.remote.trustConnect")}</button></div></div>}
