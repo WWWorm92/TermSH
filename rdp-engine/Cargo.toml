@@ -18,4 +18,5 @@ serde_json = "1"
 sha2 = "0.10"
 
 # OpenSSL provides the TLS 1.2 cipher suites needed by older RDP servers.
+# Vendored builds on Windows require Strawberry Perl (installed in the release workflow).
 openssl = { version = "0.10", features = ["vendored"] }
