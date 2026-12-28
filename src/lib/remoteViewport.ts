@@ -1,6 +1,20 @@
 export type Point = {x:number;y:number};
 export type Viewport = {zoom:number;x:number;y:number};
 export type ViewSize = {width:number;height:number;desktopWidth:number;desktopHeight:number};
+export type ScreenRect = {left:number;top:number;width:number;height:number};
+export const touchCursorOffset:Point={x:28,y:-52};
+
+// Move the remote cursor away from the fingertip and clamp it to the visible desktop image.
+export function offsetTouchPoint(finger:Point,rect:ScreenRect,desktopWidth:number,desktopHeight:number,offset:Point=touchCursorOffset):Point {
+  const scale=Math.min(rect.width/desktopWidth,rect.height/desktopHeight);
+  if(!Number.isFinite(scale)||scale<=0||!desktopWidth||!desktopHeight)return finger;
+  const left=rect.left+(rect.width-desktopWidth*scale)/2;
+  const top=rect.top+(rect.height-desktopHeight*scale)/2;
+  return {
+    x:Math.max(left,Math.min(left+desktopWidth*scale-1,finger.x+offset.x)),
+    y:Math.max(top,Math.min(top+desktopHeight*scale-1,finger.y+offset.y)),
+  };
+}
 export const defaultViewport:Viewport={zoom:1,x:0,y:0};
 const bound=(n:number,limit:number)=>limit>0?Math.max(-limit,Math.min(limit,n)):0;
 
