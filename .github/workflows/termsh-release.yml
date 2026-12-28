@@ -101,17 +101,25 @@ jobs:
         run: perl -MLocale::Maketext::Simple -e "exit 0"
       - name: Test RDP engine before publication
         run: cargo test --manifest-path rdp-engine/Cargo.toml
-      - name: Build RDP sidecar
+      - name: Build RDP sidecar (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          cargo build --release --manifest-path rdp-engine/Cargo.toml
+          $triple = (rustc -vV | Select-String '^host: ').Line.Substring(6).Trim()
+          New-Item -ItemType Directory -Force src-tauri/binaries | Out-Null
+          Copy-Item rdp-engine/target/release/termsh-rdp-engine.exe "src-tauri/binaries/termsh-rdp-engine-$triple.exe"
+          bun -e 'const p="src-tauri/tauri.conf.json"; const c=await Bun.file(p).json(); c.bundle.externalBin=["binaries/termsh-rdp-engine"]; await Bun.write(p,JSON.stringify(c,null,2));'
+      - name: Build RDP sidecar (Linux)
+        if: runner.os == 'Linux'
         shell: bash
         run: |
+          set -euo pipefail
           cargo build --release --manifest-path rdp-engine/Cargo.toml
           triple=$(rustc -vV | sed -n 's/^host: //p' | tr -d '\r')
           mkdir -p src-tauri/binaries
-          if [ "$RUNNER_OS" = "Windows" ]; then
-            cp rdp-engine/target/release/termsh-rdp-engine.exe "src-tauri/binaries/termsh-rdp-engine-$triple.exe"
-          else
-            cp rdp-engine/target/release/termsh-rdp-engine "src-tauri/binaries/termsh-rdp-engine-$triple"
-          fi
+          cp rdp-engine/target/release/termsh-rdp-engine "src-tauri/binaries/termsh-rdp-engine-$triple"
           bun -e 'const p="src-tauri/tauri.conf.json"; const c=await Bun.file(p).json(); c.bundle.externalBin=["binaries/termsh-rdp-engine"]; await Bun.write(p,JSON.stringify(c,null,2));'
       - uses: tauri-apps/tauri-action@v0
         env:
