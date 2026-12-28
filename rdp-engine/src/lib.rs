@@ -50,8 +50,8 @@ impl rustls::client::danger::ServerCertVerifier for PinVerifier {
 
 pub fn connect(req: Request, input_rx: std::sync::mpsc::Receiver<Vec<InputEvent>>, output: Arc<dyn Output>) -> Result<()> {
     anyhow::ensure!(req.port != 0 && !req.host.trim().is_empty(), "Invalid endpoint");
-    let addr = (req.host.as_str(), req.port).to_socket_addrs()?.next().context("No address")?;
-    let tcp = TcpStream::connect_timeout(&addr, Duration::from_secs(10))?;
+    let addresses: Vec<_> = (req.host.as_str(), req.port).to_socket_addrs()?.collect();
+    let tcp = addresses.iter().find_map(|addr| TcpStream::connect_timeout(addr, Duration::from_secs(10)).ok()).context("Unable to connect to any resolved RDP address")?;
     tcp.set_nodelay(true)?;
     tcp.set_read_timeout(Some(Duration::from_secs(15)))?;
     tcp.set_write_timeout(Some(Duration::from_secs(15)))?;
@@ -86,13 +86,19 @@ pub fn connect(req: Request, input_rx: std::sync::mpsc::Receiver<Vec<InputEvent>
     if let Some(p) = &pin {
         anyhow::ensure!(p.len() == 64 && p.bytes().all(|b| b.is_ascii_hexdigit()), "Invalid SHA256 fingerprint");
     }
+    // RDP servers using Schannel can reject a TLS 1.3 ClientHello even when
+    // TLS 1.2 is available. Use the interoperable TLS 1.2 profile first.
     let mut tls = rustls::ClientConfig::builder_with_provider(provider.clone())
-        .with_safe_default_protocol_versions()?.with_root_certificates((*roots).clone()).with_no_client_auth();
+        .with_protocol_versions(&[&rustls::version::TLS12])?.with_root_certificates((*roots).clone()).with_no_client_auth();
     tls.dangerous().set_certificate_verifier(Arc::new(PinVerifier { pin, standard, provider, output: output.clone() }));
     tls.resumption = rustls::client::Resumption::disabled();
     let name = rustls::pki_types::ServerName::try_from(req.host.clone())?;
     let mut stream = rustls::StreamOwned::new(rustls::ClientConnection::new(Arc::new(tls), name)?, framed.into_inner_no_leftover());
-    stream.flush().context("TLS handshake")?;
+    while stream.conn.is_handshaking() {
+        stream.conn.complete_io(&mut stream.sock).context("RDP TLS 1.2 handshake")?;
+    }
+    let tls_version = stream.conn.protocol_version();
+    let cipher = stream.conn.negotiated_cipher_suite().map(|suite| suite.suite());
     let cert = stream.conn.peer_certificates().and_then(|c| c.first()).context("Missing server certificate")?;
     let cert = x509_cert::Certificate::from_der(cert.as_ref())?;
     let key = cert.tbs_certificate.subject_public_key_info.subject_public_key.as_bytes().context("Invalid public key")?.to_vec();
@@ -100,7 +106,7 @@ pub fn connect(req: Request, input_rx: std::sync::mpsc::Receiver<Vec<InputEvent>
     let mut framed = ironrdp_blocking::Framed::new(stream);
     let mut network = sspi::network_client::reqwest_network_client::ReqwestNetworkClient;
     let result = ironrdp_blocking::connect_finalize(upgraded, connector, &mut framed, &mut network, req.host.into(), key, None)
-        .and_then(connector::ConnectionOutcome::into_connected).context("RDP authentication and activation")?;
+        .and_then(connector::ConnectionOutcome::into_connected).with_context(|| format!("RDP authentication and activation (TLS {tls_version:?}, cipher {cipher:?})"))?;
     output.control(serde_json::json!({"event":"connected","width":result.desktop_size.width,"height":result.desktop_size.height}));
     // Keep TLS and the RDP state machine on one thread. A short read timeout
     // lets the worker service queued input even when the desktop is idle.
