@@ -90,7 +90,14 @@ export function VncView({ address, port, hostId, active = true, fullscreen, onTo
   }
   const release = () => {flushMove();for(const k of pressed.current.values())send(keyEvent(k,false));pressed.current.clear();const {x,y}=lastPointer.current;pointer(x,y,0);};
   const clickMouseButton = (bit:1|4) => {flushMove();const {x,y,mask}=lastPointer.current;send(pointerEvent(x,y,mask|bit));send(pointerEvent(x,y,mask));};
-  useEffect(() => {\n    const element=root.current,viewport=window.visualViewport;\n    if(!element)return;\n    const update=()=>{if(keyboardOpen)element.style.maxHeight=`${Math.max(240,viewport?.height??window.innerHeight)}px`;else element.style.removeProperty("max-height");};\n    update();viewport?.addEventListener("resize",update);window.addEventListener("resize",update);\n    return ()=>{viewport?.removeEventListener("resize",update);window.removeEventListener("resize",update);element.style.removeProperty("max-height");};\n  },[keyboardOpen]);\n  useEffect(() => {clientRef.current?.setActive(active);if(!active){release();canvas.current?.blur();}else if(connected)canvas.current?.focus();},[active,connected,fullscreen]);
+  useEffect(() => {
+    const element=root.current,viewport=window.visualViewport;
+    if(!element)return;
+    const update=()=>{if(keyboardOpen)element.style.maxHeight=`${Math.max(240,viewport?.height??window.innerHeight)}px`;else element.style.removeProperty("max-height");};
+    update();viewport?.addEventListener("resize",update);window.addEventListener("resize",update);
+    return ()=>{viewport?.removeEventListener("resize",update);window.removeEventListener("resize",update);element.style.removeProperty("max-height");};
+  },[keyboardOpen]);
+  useEffect(() => {clientRef.current?.setActive(active);if(!active){release();canvas.current?.blur();}else if(connected)canvas.current?.focus();},[active,connected,fullscreen]);
   useEffect(() => {
     if (!attempt) return;
     let disposed = false;
