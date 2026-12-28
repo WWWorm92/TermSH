@@ -42,10 +42,10 @@ export function RemoteTouchControls({drag,setDrag,zoom,zoomBy,resetZoom,text,spe
   return <section className="relative z-20 flex shrink-0 flex-col gap-1.5 border-y border-[var(--border)] bg-[var(--surface)] px-1 py-1.5 sm:rounded-lg sm:border">
     <div className="flex min-w-0 items-center gap-1 overflow-x-auto overscroll-x-contain">
       <button type="button" className={keyboardOpen?active:neutral} onClick={toggleKeyboard} aria-pressed={keyboardOpen} title={t("hosts.remote.keyboard")}>
-        <Keyboard size={16}/><span>{t("hosts.remote.keyboard")}</span>
+        <Keyboard size={16}/><span className="hidden sm:inline">{t("hosts.remote.keyboard")}</span>
       </button>
       <button type="button" className={drag?active:neutral} onClick={()=>setDrag(!drag)} aria-pressed={drag} title={t("hosts.remote.dragMode")}>
-        <Mouse size={16}/><span>{t("hosts.remote.dragMode")}</span>
+        <Mouse size={16}/><span className="hidden sm:inline">{t("hosts.remote.dragMode")}</span>
       </button>
       <button type="button" className={neutral} onClick={rightClick} disabled={!rightClick} title={t("hosts.remote.rightClick")} aria-label={t("hosts.remote.rightClick")}>
         <Mouse size={16}/><span className="hidden sm:inline">{t("hosts.remote.rightClick")}</span><span className="sm:hidden">R</span>
@@ -54,7 +54,7 @@ export function RemoteTouchControls({drag,setDrag,zoom,zoomBy,resetZoom,text,spe
       <button type="button" className={neutral+" !min-w-10 !px-2"} disabled={zoom<=1} onClick={()=>zoomBy(1/1.25)} aria-label={t("hosts.remote.zoomOut")} title={t("hosts.remote.zoomOut")}><Minus size={16}/></button>
       <button type="button" className={neutral+" !px-2 tabular-nums"} onClick={resetZoom} aria-label={t("hosts.remote.resetZoom")} title={t("hosts.remote.resetZoom")}>{Math.round(zoom*100)}%</button>
       <button type="button" className={neutral+" !min-w-10 !px-2"} disabled={zoom>=5} onClick={()=>zoomBy(1.25)} aria-label={t("hosts.remote.zoomIn")} title={t("hosts.remote.zoomIn")}><Plus size={16}/></button>
-      <button type="button" className={more?active:neutral+" !min-w-10 !px-2"} onClick={()=>setMore(v=>!v)} aria-expanded={more} aria-label="More controls" title="More controls"><MoreHorizontal size={19}/></button>
+      <button type="button" className={more?active:neutral+" !min-w-10 !px-2"} onClick={()=>setMore(v=>!v)} aria-expanded={more} aria-label={t("hosts.remote.moreControls")} title={t("hosts.remote.moreControls")}><MoreHorizontal size={19}/></button>
     </div>
     {more && <div className="flex flex-wrap items-center gap-1.5 border-t border-[var(--border)] pt-1.5">
       {["Escape","Tab","Enter","Backspace","Home","End","PageUp","PageDown"].map(k=><button type="button" key={k} className={neutral+" !min-h-10 !px-3"} onClick={()=>specialKey(k)}>{({Escape:"Esc",Backspace:"⌫",PageUp:"PgUp",PageDown:"PgDn"} as Record<string,string>)[k]||k}</button>)}
