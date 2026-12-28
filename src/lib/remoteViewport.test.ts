@@ -28,5 +28,5 @@ test("touch cursor stays above and beside finger without leaving desktop image",
 });
 test("touch cursor offset respects letterboxed desktop image",()=>{
   const rect={left:0,top:0,width:400,height:800};
-  expect(offsetTouchPoint({x:200,y:5},rect,1600,900)).toEqual({x:228,y:175});
+  expect(offsetTouchPoint({x:200,y:5},rect,1600,900)).toEqual({x:228,y:287.5});
 });
