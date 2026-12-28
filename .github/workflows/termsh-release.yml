@@ -82,6 +82,8 @@ jobs:
       - run: bun run tauri icon public/termsh.svg
       - name: Validate keys and configure signed updates
         run: bun scripts/configure-updater.mjs
+      - name: Test RDP engine before publication
+        run: cargo test --manifest-path rdp-engine/Cargo.toml
       - name: Build RDP sidecar
         shell: bash
         run: |
