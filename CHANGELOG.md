@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.10.25] - 2026-12-28
+
+- Fix Windows release build by installing Strawberry Perl for vendored OpenSSL.
+- RDP TLS transport and SSH-style connection progress improvements from 0.10.24.
+
 ## [0.10.24] - 2026-12-28
 
 - RDP: OpenSSL TLS 1.2/1.3 transport with additional cipher suites, fresh TLS 1.2 retry, certificate verification before authentication, and TLS regression tests.
