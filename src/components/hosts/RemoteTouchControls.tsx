@@ -67,9 +67,10 @@ export function RemoteTouchControls({
         <button type="button" className="ml-2 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-[var(--text-muted)] hover:bg-[var(--surface-high)]" onClick={()=>setOpen(false)} aria-label={t("hosts.remote.close")}><X size={18}/></button>
       </header>
       <div className="min-h-0 space-y-3 overflow-y-auto overscroll-contain p-3">
-        <div className="grid grid-cols-3 gap-2">
+        <div className="grid grid-cols-2 gap-2">
           <button type="button" className={keyboardOpen?selected:neutral} onClick={toggleKeyboard}><Keyboard size={17}/><span>{t("hosts.remote.keyboard")}</span></button>
           <button type="button" className={drag?selected:neutral} onClick={()=>setDrag(!drag)} aria-pressed={drag}><Mouse size={17}/><span>{t("hosts.remote.dragMode")}</span></button>
+          <button type="button" className={neutral} onClick={()=>runAction(leftClick)} disabled={!leftClick}><MousePointer2 size={17}/><span>{t("hosts.remote.leftClick")}</span></button>
           <button type="button" className={neutral} onClick={()=>runAction(rightClick)} disabled={!rightClick}><MousePointer2 size={17}/><span>{t("hosts.remote.rightClick")}</span></button>
         </div>
         <div className="flex items-center justify-between gap-2 rounded-xl border border-[var(--border)] bg-[var(--surface-low)] p-2">
