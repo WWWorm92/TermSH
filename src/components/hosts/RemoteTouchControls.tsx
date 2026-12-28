@@ -64,7 +64,7 @@ export function RemoteTouchControls({
           <div className="text-sm font-semibold text-[var(--text-primary)]">{t("hosts.remote.controlPanel")}</div>
           {status && <div className="mt-0.5 truncate text-[10px] text-[var(--text-muted)]">{status}</div>}
         </div>
-        <button type="button" className="ml-2 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-[var(--text-muted)] hover:bg-[var(--surface-high)]" onClick={()=>setOpen(false)} aria-label={t("common.close")}><X size={18}/></button>
+        <button type="button" className="ml-2 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-[var(--text-muted)] hover:bg-[var(--surface-high)]" onClick={()=>setOpen(false)} aria-label={t("hosts.remote.close")}><X size={18}/></button>
       </header>
       <div className="min-h-0 space-y-3 overflow-y-auto overscroll-contain p-3">
         <div className="grid grid-cols-3 gap-2">
