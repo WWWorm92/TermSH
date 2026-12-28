@@ -88,22 +88,38 @@ pub fn connect(req: Request, input_rx: std::sync::mpsc::Receiver<Vec<InputEvent>
     if let Some(p) = &pin {
         anyhow::ensure!(p.len() == 64 && p.bytes().all(|b| b.is_ascii_hexdigit()), "Invalid SHA256 fingerprint");
     }
-    // RDP servers using Schannel can reject a TLS 1.3 ClientHello even when
-    // TLS 1.2 is available. Use the interoperable TLS 1.2 profile first.
-    let mut tls = rustls::ClientConfig::builder_with_provider(provider.clone())
-        .with_protocol_versions(&[&rustls::version::TLS12])?.with_root_certificates((*roots).clone()).with_no_client_auth();
-    tls.dangerous().set_certificate_verifier(Arc::new(PinVerifier { pin, standard, provider, output: output.clone() }));
-    tls.resumption = rustls::client::Resumption::disabled();
+    // OpenSSL offers additional TLS 1.2 suites used by older RDP servers.
+    // No application data or credentials are sent until the peer is verified.
+    use openssl::ssl::{SslConnector, SslMethod, SslVerifyMode, SslVersion};
+    let mut tls = SslConnector::builder(SslMethod::tls_client())?;
+    tls.set_min_proto_version(Some(SslVersion::TLS1_2))?;
+    tls.set_security_level(2);
+    tls.set_cipher_list("ECDHE+AESGCM:ECDHE+CHACHA20:ECDHE+AES:RSA+AESGCM:RSA+AES:!aNULL:!eNULL:!MD5:!3DES:!RC4:!PSK:!SRP:!DSS")?;
+    // The portable WebPKI/pinned-certificate policy below is the trust gate.
+    // OpenSSL still verifies the cryptographic proof of possession in TLS.
+    tls.set_verify(SslVerifyMode::NONE);
+    let mut tls = tls.build().configure()?;
+    tls.set_verify_hostname(false);
     let name = rustls::pki_types::ServerName::try_from(req.host.clone())?;
-    let mut stream = rustls::StreamOwned::new(rustls::ClientConnection::new(Arc::new(tls), name)?, framed.into_inner_no_leftover());
-    while stream.conn.is_handshaking() {
-        stream.conn.complete_io(&mut stream.sock).context("RDP TLS 1.2 handshake")?;
-    }
-    let tls_version = stream.conn.protocol_version();
-    let cipher = stream.conn.negotiated_cipher_suite().map(|suite| suite.suite());
-    let cert = stream.conn.peer_certificates().and_then(|c| c.first()).context("Missing server certificate")?;
-    let cert = x509_cert::Certificate::from_der(cert.as_ref())?;
+    let stream = tls.connect(&req.host, framed.into_inner_no_leftover())
+        .map_err(|e| anyhow::anyhow!("OpenSSL RDP TLS handshake: {e}"))?;
+    let leaf = stream.ssl().peer_certificate().context("Missing server certificate")?.to_der()?;
+    let intermediates: Vec<_> = stream.ssl().peer_cert_chain().into_iter()
+        .flat_map(|chain| chain.iter())
+        .map(|cert| cert.to_der())
+        .collect::<Result<Vec<_>, _>>()?
+        .into_iter().filter(|der| der != &leaf)
+        .map(rustls::pki_types::CertificateDer::from).collect();
+    let verifier = PinVerifier { pin, standard, provider, output: output.clone() };
+    rustls::client::danger::ServerCertVerifier::verify_server_cert(
+        &verifier, &rustls::pki_types::CertificateDer::from(leaf.as_slice()),
+        &intermediates, &name, &[], rustls::pki_types::UnixTime::now(),
+    ).context("RDP server certificate verification")?;
+    let tls_version = stream.ssl().version_str().to_owned();
+    let cipher = stream.ssl().current_cipher().map(|suite| suite.name().to_owned());
+    let cert = x509_cert::Certificate::from_der(&leaf)?;
     let key = cert.tbs_certificate.subject_public_key_info.subject_public_key.as_bytes().context("Invalid public key")?.to_vec();
+    output.control(serde_json::json!({"event":"progress","step":2,"message":format!("OpenSSL {} / {}", tls_version, cipher.as_deref().unwrap_or("unknown"))}));
     let upgraded = ironrdp_blocking::mark_as_upgraded(upgrade, &mut connector);
     let mut framed = ironrdp_blocking::Framed::new(stream);
     let mut network = sspi::network_client::reqwest_network_client::ReqwestNetworkClient;
@@ -114,7 +130,7 @@ pub fn connect(req: Request, input_rx: std::sync::mpsc::Receiver<Vec<InputEvent>
     output.control(serde_json::json!({"event":"connected","width":result.desktop_size.width,"height":result.desktop_size.height}));
     // Keep TLS and the RDP state machine on one thread. A short read timeout
     // lets the worker service queued input even when the desktop is idle.
-    framed.get_inner_mut().0.sock.set_read_timeout(Some(Duration::from_millis(8)))?;
+    framed.get_inner_mut().0.get_mut().set_read_timeout(Some(Duration::from_millis(8)))?;
     let mut input_state = ironrdp::input::Database::new();
     use ironrdp::session::{ActiveStageBuilder, ActiveStageOutput, image::DecodedImage};
     let mut image = DecodedImage::new(ironrdp::graphics::image_processing::PixelFormat::RgbA32, result.desktop_size.width, result.desktop_size.height);
@@ -143,7 +159,7 @@ pub fn connect(req: Request, input_rx: std::sync::mpsc::Receiver<Vec<InputEvent>
                                 if rendering != enabled {
                                     rendering = enabled;
                                     dirty = true;
-                                    framed.get_inner_mut().0.sock.set_read_timeout(Some(Duration::from_millis(if enabled {8} else {50})))?;
+                                    framed.get_inner_mut().0.get_mut().set_read_timeout(Some(Duration::from_millis(if enabled {8} else {50})))?;
                                 }
                             }
                             other => events.extend(apply_event(&mut input_state, other, image.width(), image.height())),
