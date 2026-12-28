@@ -50,6 +50,7 @@ impl rustls::client::danger::ServerCertVerifier for PinVerifier {
 
 pub fn connect(req: Request, input_rx: std::sync::mpsc::Receiver<Vec<InputEvent>>, output: Arc<dyn Output>) -> Result<()> {
     anyhow::ensure!(req.port != 0 && !req.host.trim().is_empty(), "Invalid endpoint");
+    output.control(serde_json::json!({"event":"progress","step":1,"message":"TCP connection and RDP negotiation"}));
     let addresses: Vec<_> = (req.host.as_str(), req.port).to_socket_addrs()?.collect();
     let tcp = addresses.iter().find_map(|addr| TcpStream::connect_timeout(addr, Duration::from_secs(10)).ok()).context("Unable to connect to any resolved RDP address")?;
     tcp.set_nodelay(true)?;
@@ -79,6 +80,7 @@ pub fn connect(req: Request, input_rx: std::sync::mpsc::Receiver<Vec<InputEvent>
     let channels = ironrdp::dvc::DrdynvcClient::new().with_dynamic_channel(gfx);
     let mut connector = connector::ClientConnector::new(config, local).with_static_channel(channels);
     let upgrade = ironrdp_blocking::connect_begin(&mut framed, &mut connector).context("RDP negotiation")?;
+    output.control(serde_json::json!({"event":"progress","step":2,"message":"TLS handshake and certificate verification"}));
     let roots = Arc::new(rustls::RootCertStore::from_iter(webpki_roots::TLS_SERVER_ROOTS.iter().cloned()));
     let provider = Arc::new(rustls::crypto::ring::default_provider());
     let standard = rustls::client::WebPkiServerVerifier::builder_with_provider(roots.clone(), provider.clone()).build()?;
@@ -105,8 +107,10 @@ pub fn connect(req: Request, input_rx: std::sync::mpsc::Receiver<Vec<InputEvent>
     let upgraded = ironrdp_blocking::mark_as_upgraded(upgrade, &mut connector);
     let mut framed = ironrdp_blocking::Framed::new(stream);
     let mut network = sspi::network_client::reqwest_network_client::ReqwestNetworkClient;
+    output.control(serde_json::json!({"event":"progress","step":3,"message":"RDP authentication and desktop activation"}));
     let result = ironrdp_blocking::connect_finalize(upgraded, connector, &mut framed, &mut network, req.host.into(), key, None)
         .and_then(connector::ConnectionOutcome::into_connected).with_context(|| format!("RDP authentication and activation (TLS {tls_version:?}, cipher {cipher:?})"))?;
+    output.control(serde_json::json!({"event":"progress","step":4,"message":"Remote desktop activated"}));
     output.control(serde_json::json!({"event":"connected","width":result.desktop_size.width,"height":result.desktop_size.height}));
     // Keep TLS and the RDP state machine on one thread. A short read timeout
     // lets the worker service queued input even when the desktop is idle.
