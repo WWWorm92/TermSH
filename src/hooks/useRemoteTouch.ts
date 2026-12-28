@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { RefObject, PointerEvent } from "react";
 import { canvasPoint } from "../lib/rdpInput";
-import { clampViewport, defaultViewport, pinchPoints, touchMoved, zoomViewport, type Point, type Viewport, type ViewSize } from "../lib/remoteViewport";
+import { clampViewport, defaultViewport, offsetTouchPoint, pinchPoints, touchMoved, zoomViewport, type Point, type Viewport, type ViewSize } from "../lib/remoteViewport";
 
 type RemotePoint=ReturnType<typeof canvasPoint>;
 type Gesture="idle"|"pending"|"move"|"drag"|"long"|"pinch"|"suppressed";
@@ -47,8 +47,10 @@ export function useRemoteTouch(options:Options) {
   }
   function emitMove(point:Point,force=false){
     const c=canvas.current;if(!c)return;
-    const p=canvasPoint(c,point.x,point.y);
-    if(p.inside||force){last.current=p;callbacks.current.move(p);if(p.inside)showCursor(point);else hideCursor();}
+    const rect=c.getBoundingClientRect();
+    const cursorPoint=offsetTouchPoint(point,rect,c.width,c.height);
+    const p=canvasPoint(c,cursorPoint.x,cursorPoint.y);
+    if(p.inside||force){last.current=p;callbacks.current.move(p);if(p.inside)showCursor(cursorPoint);else hideCursor();}
     else hideCursor();
     return p;
   }
