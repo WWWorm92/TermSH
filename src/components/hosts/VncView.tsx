@@ -24,6 +24,8 @@ export function VncView({ address, port, hostId, active = true, fullscreen, onTo
   const saved = useHostStore(s => s.hosts.find(h => h.id === hostId && h.address === address)?.remote_desktop?.vnc);
   const profile = saved?.port === port ? saved : undefined;
   const canvas = useRef<HTMLCanvasElement>(null);
+  const root = useRef<HTMLDivElement>(null);
+  const [keyboardOpen,setKeyboardOpen] = useState(false);
   const [drag,setDrag]=useState(false);
   const clientRef = useRef<RfbClient | null>(null);
   const transport = useRef<Awaited<ReturnType<typeof openVncTransport>> | null>(null);
@@ -87,7 +89,8 @@ export function VncView({ address, port, hostId, active = true, fullscreen, onTo
     else {flushMove();send(bytes);}
   }
   const release = () => {flushMove();for(const k of pressed.current.values())send(keyEvent(k,false));pressed.current.clear();const {x,y}=lastPointer.current;pointer(x,y,0);};
-  useEffect(() => {clientRef.current?.setActive(active);if(!active){release();canvas.current?.blur();}else if(connected)canvas.current?.focus();},[active,connected,fullscreen]);
+  const clickMouseButton = (bit:1|4) => {flushMove();const {x,y,mask}=lastPointer.current;send(pointerEvent(x,y,mask|bit));send(pointerEvent(x,y,mask));};
+  useEffect(() => {\n    const element=root.current,viewport=window.visualViewport;\n    if(!element)return;\n    const update=()=>{if(keyboardOpen)element.style.maxHeight=`${Math.max(240,viewport?.height??window.innerHeight)}px`;else element.style.removeProperty("max-height");};\n    update();viewport?.addEventListener("resize",update);window.addEventListener("resize",update);\n    return ()=>{viewport?.removeEventListener("resize",update);window.removeEventListener("resize",update);element.style.removeProperty("max-height");};\n  },[keyboardOpen]);\n  useEffect(() => {clientRef.current?.setActive(active);if(!active){release();canvas.current?.blur();}else if(connected)canvas.current?.focus();},[active,connected,fullscreen]);
   useEffect(() => {
     if (!attempt) return;
     let disposed = false;
@@ -123,8 +126,8 @@ export function VncView({ address, port, hostId, active = true, fullscreen, onTo
   const displayStatus=statusKey[status]?t("hosts.remote."+statusKey[status]):status;
   const toolbarButton="rounded-md border border-[var(--border)] bg-[var(--surface-container)] px-2.5 py-1 text-xs hover:bg-[var(--surface-high)]";
   const canReconnect=showForm&&!!profile?.credential_id&&status==="Disconnected"&&!manualForm;
-  return <div className="flex h-full min-h-0 flex-col gap-2 p-2 bg-[var(--canvas)]">
-    <div className="flex flex-wrap items-center gap-2 text-xs">
+  return <div ref={root} className="relative flex h-full min-h-0 flex-col gap-2 p-2 bg-[var(--canvas)]">
+    {(!touchRemote() || !connected) && <div className="flex flex-wrap items-center gap-2 text-xs">
       <span>{address}:{port} · {displayStatus}</span>
       {canReconnect && <><button className={toolbarButton} onClick={()=>void connect()}>{t("hosts.remote.reconnect")}</button><button className={toolbarButton} onClick={()=>setManualForm(true)}>{t("hosts.remote.editLogin")}</button></>}
       {showForm && !canReconnect && <form className="flex gap-2" onSubmit={e=>{e.preventDefault();void connect();}}>
@@ -134,7 +137,7 @@ export function VncView({ address, port, hostId, active = true, fullscreen, onTo
       <button className={toolbarButton} onClick={onToggleFullscreen}>{t(fullscreen ? "hosts.remote.exitFullscreen" : "hosts.remote.fullscreen")}</button>
       <button className={toolbarButton} onClick={onClose}>{t("hosts.remote.close")}</button>
     </div>
-    {connected && touchRemote() && <RemoteTouchControls drag={drag} setDrag={setDrag} zoom={touch.zoom} zoomBy={touch.zoomBy} resetZoom={touch.reset} text={value=>{for(const char of value){const k=keysym(char);if(k){send(keyEvent(k,true));send(keyEvent(k,false));}}}} specialKey={key=>{const k=keysym(key);if(k){send(keyEvent(k,true));send(keyEvent(k,false));}}} scroll={up=>{flushMove();const {x,y,mask}=lastPointer.current;send(pointerEvent(x,y,mask|(up?8:16)));send(pointerEvent(x,y,mask));}} rightClick={()=>{flushMove();const {x,y,mask}=lastPointer.current;send(pointerEvent(x,y,mask|4));send(pointerEvent(x,y,mask));}}/>}
+    {connected && touchRemote() && <RemoteTouchControls drag={drag} setDrag={setDrag} zoom={touch.zoom} zoomBy={touch.zoomBy} resetZoom={touch.reset} text={value=>{for(const char of value){const k=keysym(char);if(k){send(keyEvent(k,true));send(keyEvent(k,false));}}}} specialKey={key=>{const k=keysym(key);if(k){send(keyEvent(k,true));send(keyEvent(k,false));}}} scroll={up=>{flushMove();const {x,y,mask}=lastPointer.current;send(pointerEvent(x,y,mask|(up?8:16)));send(pointerEvent(x,y,mask));}} leftClick={()=>clickMouseButton(1)} rightClick={()=>clickMouseButton(4)} fullscreen={!!fullscreen} onToggleFullscreen={onToggleFullscreen} onClose={onClose} status={displayStatus} onKeyboardOpenChange={setKeyboardOpen}/>}
     <div className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden bg-black" style={{visibility:connected?"visible":"hidden"}}>
       <canvas ref={canvas} tabIndex={0} className="block h-full w-full object-contain outline-none" style={touch.style}
         onContextMenu={e=>e.preventDefault()}
