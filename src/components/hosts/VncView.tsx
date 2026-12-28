@@ -103,7 +103,7 @@ export function VncView({ address, port, hostId, active = true, fullscreen, onTo
     };
     const client = new RfbClient({
       send: bytes => { if (disposed) return; if (socket) void socket.write(bytes).catch(e => fail(String(e))); else pending.push(bytes); },
-      resize: (w,h) => { if (!disposed && canvas.current) { canvas.current.width=w; canvas.current.height=h; } },
+      resize: (w,h) => { if (!disposed && canvas.current) { canvas.current.width=w; canvas.current.height=h; if(lastPointer.current.x===0&&lastPointer.current.y===0)lastPointer.current={x:Math.floor(w/2),y:Math.floor(h/2),mask:0}; } },
       rectangle: (x,y,w,h,pixels) => { if (!disposed) canvas.current?.getContext("2d")?.putImageData(new ImageData(pixels,w,h),x,y); },
       copyRect: (x,y,w,h,sx,sy) => {const c=canvas.current;if(!disposed&&c)c.getContext("2d")?.drawImage(c,sx,sy,w,h,x,y,w,h);},
       authenticate: async challenge => Uint8Array.from(await api.vncAuthResponse(secret.current,Array.from(challenge))),
